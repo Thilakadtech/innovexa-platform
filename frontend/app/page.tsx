@@ -201,6 +201,9 @@ export default function LoginPage() {
             <p className="text-muted-foreground mt-4 text-center text-xs">Demo identities are fictional and not a real sign-in.</p>
           </div>
         )}
+        <p className="text-muted-foreground mt-6 text-center text-[11px]">
+          Innovexa · build {process.env.NEXT_PUBLIC_BUILD_ID}
+        </p>
       </div>
     </div>
   )

@@ -17,6 +17,8 @@ if (process.env.RENDER && process.env.NEXT_PUBLIC_API_URL === undefined) {
 }
 
 const nextConfig: NextConfig = {
+  // Shown on the sign-in page so you can tell which commit is live (Render sets RENDER_GIT_COMMIT at build).
+  env: { NEXT_PUBLIC_BUILD_ID: (process.env.RENDER_GIT_COMMIT ?? "local").slice(0, 7) },
   cacheComponents: true,
   partialPrefetching: true,
   // A sleeping free-tier backend takes about a minute to wake; don't fail the proxied request first.
