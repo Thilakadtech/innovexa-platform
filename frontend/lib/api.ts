@@ -9,6 +9,8 @@ export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000
 export type SessionUser = Pick<User, "id" | "name" | "department" | "roles" | "title" | "tenant_name"> & {
   /** true when signed in with email + password (cookie session), false/absent for demo identities */
   password_login?: boolean
+  /** pending_setup until an admin launches the workspace (drives the one-time setup wizard) */
+  tenant_status?: string | null
 }
 
 const KEY = "idealoop.user.v2"
@@ -47,6 +49,7 @@ export function hasRole(user: SessionUser | null | undefined, ...roles: RoleCode
 /** Where a user lands after sign-in. */
 export function homeFor(user: SessionUser) {
   if (hasRole(user, "PLT") && !hasRole(user, "EMP", "ADM")) return "/platform"
+  if (hasRole(user, "ADM") && user.tenant_status === "pending_setup") return "/settings?tab=setup"
   return "/home"
 }
 
@@ -81,14 +84,23 @@ export async function apiFetch<T = unknown>(path: string, init: RequestInit = {}
   return data as T
 }
 
-/** Download a protected file (the identity header or session cookie is sent, so a plain link won't do). */
-export async function apiDownload(path: string, filename: string) {
+/** Fetch a protected file as a Blob (the identity header or session cookie is sent, so a plain link won't do). */
+export async function apiBlob(path: string): Promise<Blob> {
   const user = getSession()
   const headers = new Headers({ "X-Requested-With": "fetch" })
   if (user && !user.password_login) headers.set("X-User-Id", user.id)
   const res = await fetch(`${API_URL}${path}`, { headers, credentials: "include", cache: "no-store" })
-  if (!res.ok) throw new ApiError(res.status, "Download failed")
-  const url = URL.createObjectURL(await res.blob())
+  if (!res.ok) {
+    let msg = "Download failed"
+    try { const d = await res.json(); if (typeof d?.detail === "string") msg = d.detail } catch { /* not JSON */ }
+    throw new ApiError(res.status, msg)
+  }
+  return res.blob()
+}
+
+/** Download a protected file. */
+export async function apiDownload(path: string, filename: string) {
+  const url = URL.createObjectURL(await apiBlob(path))
   const a = document.createElement("a")
   a.href = url
   a.download = filename

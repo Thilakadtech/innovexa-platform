@@ -1,10 +1,11 @@
 "use client"
 
-import { useRef, useState } from "react"
-import { AlertTriangle, Download, FileText, Loader2, Paperclip, UploadCloud, X } from "lucide-react"
+import { useEffect, useRef, useState } from "react"
+import { AlertTriangle, Download, Eye, FileText, Loader2, Paperclip, UploadCloud, X } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
-import { apiDownload, apiFetch, uploadFile, type Attachment } from "@/lib/api"
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { apiBlob, apiDownload, apiFetch, uploadFile, type Attachment } from "@/lib/api"
 import { cn } from "@/lib/utils"
 
 export const ACCEPT = ".pdf,.docx,.pptx,.xlsx,.txt,.md,.csv"
@@ -14,29 +15,86 @@ export function fileSize(n: number) {
   return n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${Math.round(n / 1024)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`
 }
 
-/** Read-only list with downloads (idea detail, company documents). */
+/** List with View and Download (idea detail, company documents). */
 export function FileList({ files, onRemove }: { files: Attachment[]; onRemove?: (a: Attachment) => void }) {
+  const [viewing, setViewing] = useState<Attachment | null>(null)
+  const [error, setError] = useState("")
   if (!files.length) return null
+  const download = (f: Attachment) => {
+    setError("")
+    apiDownload(`/api/files/${f.id}`, f.filename).catch((e) => setError(e instanceof Error ? e.message : "Download failed"))
+  }
   return (
-    <ul className="space-y-1.5">
-      {files.map((f) => (
-        <li key={f.id} className="bg-card flex items-center gap-3 rounded-lg border px-3 py-2">
-          <FileText className="text-muted-foreground size-4 shrink-0" aria-hidden />
-          <div className="min-w-0 flex-1">
-            <div className="truncate text-sm font-medium">{f.filename}</div>
-            <div className={cn("text-xs", f.note ? "text-warning" : "text-muted-foreground")}>
-              {fileSize(f.size)}{f.note ? ` · ${f.note}` : ""}
-            </div>
-          </div>
-          <Button type="button" variant="ghost" size="icon" className="size-8" aria-label={`Download ${f.filename}`}
-            onClick={() => apiDownload(`/api/files/${f.id}`, f.filename)}><Download /></Button>
-          {onRemove && (
-            <Button type="button" variant="ghost" size="icon" className="size-8" aria-label={`Remove ${f.filename}`} onClick={() => onRemove(f)}><X /></Button>
-          )}
-        </li>
-      ))}
-    </ul>
+    <>
+      <ul className="space-y-1.5">
+        {files.map((f) => (
+          <li key={f.id} className="bg-card flex items-center gap-3 rounded-lg border px-3 py-2">
+            <FileText className="text-muted-foreground size-4 shrink-0" aria-hidden />
+            <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setViewing(f)} title={`View ${f.filename}`}>
+              <div className="truncate text-sm font-medium hover:underline">{f.filename}</div>
+              <div className={cn("text-xs", f.note ? "text-warning" : "text-muted-foreground")}>
+                {fileSize(f.size)}{f.uploaded_by ? ` · ${f.uploaded_by}` : ""}{f.note ? ` · ${f.note}` : ""}
+              </div>
+            </button>
+            <Button type="button" variant="ghost" size="icon" className="size-8" aria-label={`View ${f.filename}`} title="View"
+              onClick={() => setViewing(f)}><Eye /></Button>
+            <Button type="button" variant="ghost" size="icon" className="size-8" aria-label={`Download ${f.filename}`} title="Download"
+              onClick={() => download(f)}><Download /></Button>
+            {onRemove && (
+              <Button type="button" variant="ghost" size="icon" className="size-8" aria-label={`Remove ${f.filename}`} onClick={() => onRemove(f)}><X /></Button>
+            )}
+          </li>
+        ))}
+      </ul>
+      {error && <p role="alert" className="text-destructive mt-1 text-xs">{error}</p>}
+      {viewing && <FilePreview file={viewing} onClose={() => setViewing(null)} onDownload={() => download(viewing)} />}
+    </>
   )
+}
+
+/** In-app viewer: PDFs are shown as they are; other documents as their extracted text. */
+export function FilePreview({ file, onClose, onDownload }: { file: Attachment; onClose: () => void; onDownload: () => void }) {
+  const isPdf = file.filename.toLowerCase().endsWith(".pdf")
+  const [url, setUrl] = useState<string | null>(null)
+  const [text, setText] = useState<string | null>(null)
+  const [error, setError] = useState("")
+  useEffect(() => {
+    let revoke: string | null = null
+    if (isPdf) {
+      apiBlob(`/api/files/${file.id}?inline=true`)
+        .then((b) => { revoke = URL.createObjectURL(new Blob([b], { type: "application/pdf" })); setUrl(revoke) })
+        .catch((e) => setError(e instanceof Error ? e.message : "Could not open the file"))
+    } else {
+      apiFetch<{ text: string }>(`/api/files/${file.id}/text`).then((r) => setText(r.text))
+        .catch((e) => setError(e instanceof Error ? e.message : "Could not open the file"))
+    }
+    return () => { if (revoke) URL.revokeObjectURL(revoke) }
+  }, [file.id, isPdf])
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="flex h-[88vh] max-w-[min(1100px,96vw)] flex-col gap-3 sm:max-w-[min(1100px,96vw)]">
+        <DialogHeader>
+          <DialogTitle className="truncate pr-8">{file.filename}</DialogTitle>
+          <DialogDescription>{fileSize(file.size)}{file.uploaded_by ? ` · uploaded by ${file.uploaded_by}` : ""}{!isPdf ? " · text preview (download for the original layout)" : ""}</DialogDescription>
+        </DialogHeader>
+        <div className="bg-muted/40 min-h-0 flex-1 overflow-hidden rounded-lg border">
+          {error ? <p role="alert" className="text-destructive p-4 text-sm">{error}</p>
+            : isPdf ? (url ? <iframe src={url} title={file.filename} className="h-full w-full bg-white" /> : <Loading />)
+            : text === null ? <Loading />
+            : text.trim() ? <pre className="h-full overflow-auto p-4 text-sm leading-relaxed whitespace-pre-wrap">{text}</pre>
+            : <p className="text-muted-foreground p-4 text-sm">No readable text in this file{file.note ? ` (${file.note})` : ""}. Download it to open the original.</p>}
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>Close</Button>
+          <Button onClick={onDownload}><Download /> Download</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function Loading() {
+  return <div className="text-muted-foreground flex h-full items-center justify-center gap-2 text-sm"><Loader2 className="size-4 animate-spin" /> Opening…</div>
 }
 
 /** Drag-and-drop or browse. Uploads straight away; the parent keeps the list. */

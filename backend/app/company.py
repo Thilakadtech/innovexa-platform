@@ -129,3 +129,50 @@ def prompt_block(profile: dict) -> str:
 - Constraints: {profile.get('constraints') or 'none stated'}
 - Strategic priorities:
 {pris}"""
+
+
+IDEA_FIELD_LABELS = {
+    "title": "Title", "description": "Description", "expected_impact": "Expected impact", "problem": "Problem",
+    "solution": "Solution", "affected_people": "Who is affected", "evidence": "Evidence",
+    "target_customer": "Target customer", "market_opportunity": "Market opportunity", "revenue_model": "Revenue model",
+}
+
+
+def _clip(t: str, n: int = 260) -> str:
+    t = " ".join(str(t or "").split())
+    return t if len(t) <= n else t[: n - 1].rstrip() + "…"
+
+
+def resolve_references(session: Session, idea, references: list[str]) -> dict[str, dict]:
+    """Turn evaluation references into what a person can read: the company-profile priority or company
+    description it points to (from the profile version the assessment used), or the idea field it quotes.
+    {ref: {"kind": "priority"|"company"|"idea", "label": str, "quote": str}}. Unresolvable refs are left out."""
+    out: dict[str, dict] = {}
+    profiles: dict[int, Optional[CompanyProfile]] = {}
+    for ref in dict.fromkeys(references):
+        head, _, part = ref.partition(".")
+        if head.startswith(f"{PROFILE_SOURCE}-v"):
+            try:
+                v = int(head.split("-v", 1)[1])
+            except ValueError:
+                continue
+            if v not in profiles:
+                profiles[v] = session.exec(select(CompanyProfile).where(CompanyProfile.version == v)).first()
+            p = profiles[v]
+            if not p:
+                continue
+            if part == "company":
+                out[ref] = {"kind": "company", "label": f"Company profile: {p.name}",
+                            "quote": _clip(p.about or p.industry)}
+            else:
+                pr = next((x for x in (p.strategic_priorities or []) if x.get("id") == part), None)
+                if pr:
+                    out[ref] = {"kind": "priority", "label": f"Strategic priority: {pr.get('label', part)}",
+                                "quote": _clip(pr.get("detail") or pr.get("label") or "")}
+        elif idea is not None and head == idea.id and part:
+            value = getattr(idea, part, None) if part in ("title", "description", "expected_impact") \
+                else (idea.details or {}).get(part)
+            if value:
+                out[ref] = {"kind": "idea", "label": f"From the idea: {IDEA_FIELD_LABELS.get(part, part)}",
+                            "quote": _clip(value)}
+    return out

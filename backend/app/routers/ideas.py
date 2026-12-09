@@ -9,6 +9,7 @@ from sqlmodel import Session, select
 from ..audit import audit
 from ..auth import Actor, can_view, current_user, grant, granted_ids, is_submitter, require
 from ..departments import idea_departments
+from ..company import resolve_references
 from ..config import GROWTH_TYPES, LLM_PROVIDER, TRIAGE_USER_IDS
 from ..db import engine, get_session
 from ..evaluation.providers import ProviderError, resolve
@@ -242,6 +243,8 @@ def detail(idea_id: str, user: Actor = Depends(current_user), session: Session =
         "can_route": user.has(Role.REV) and not is_submitter(user, idea)
                      and idea.status in (Status.SUBMITTED, Status.UNDER_REVIEW, Status.PARKED),
         "is_submitter": is_submitter(user, idea),
+        "evidence": resolve_references(session, idea, [r for e in evals for c in ((e.report or {}).get("criteria") or [])
+                                                       for r in (c.get("references") or [])]),
         "attachments": [file_public(a) for a in session.exec(
             select(Attachment).where(Attachment.idea_id == idea_id).order_by(Attachment.created_at)).all()],
     }

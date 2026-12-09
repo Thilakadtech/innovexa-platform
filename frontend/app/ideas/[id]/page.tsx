@@ -165,20 +165,16 @@ export default function IdeaPage() {
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
         {/* Side column first on phones: what you can do comes before the detail */}
-        <aside className="order-first space-y-4 lg:order-last lg:sticky lg:top-6 lg:self-start">
+        <aside className="no-scrollbar order-first space-y-4 lg:order-last lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)] lg:self-start lg:overflow-y-auto lg:pb-4">
           <NextStep detail={d} onChanged={setD} onEdit={() => startEdit(null)} editing={editing} />
           <div className="hidden space-y-4 lg:block"><RouteCard detail={d} onChanged={setD} /></div>
-          {!!d.attachments?.length && (
-            <Card className="gap-3 py-5">
-              <CardHeader className="px-5"><CardTitle className="flex items-center gap-2 text-base"><Paperclip className="size-4" /> Attachments</CardTitle></CardHeader>
-              <CardContent className="px-5"><FileList files={d.attachments} /></CardContent>
-            </Card>
-          )}
         </aside>
 
         <div className="min-w-0">
           <Tabs value={tab} onValueChange={setTab} className="gap-5">
-            <TabsList className="bg-transparent h-auto w-full justify-start gap-1 overflow-x-auto overflow-y-hidden no-scrollbar rounded-none border-b p-0">
+            {/* Tabs stay in view while reading a long section; the header and next step scroll away / stay on the side. */}
+            <div className="bg-background/95 sticky top-14 z-20 -mx-1 flex items-center gap-3 px-1 backdrop-blur lg:top-16">
+            <TabsList className="bg-transparent h-auto w-full min-w-0 justify-start gap-1 overflow-x-auto overflow-y-hidden no-scrollbar rounded-none border-b p-0">
               {[
                 ["overview", "Overview", null],
                 ["ai", "AI", d.evaluation?.status === "pending" ? "…" : null],
@@ -192,6 +188,13 @@ export default function IdeaPage() {
                 </TabsTrigger>
               ))}
             </TabsList>
+            {d.evaluation?.weighted_score != null && (
+              <button type="button" onClick={() => setTab("ai")} className="text-muted-foreground hover:text-navy hidden shrink-0 items-center gap-1.5 text-xs whitespace-nowrap sm:flex" title="AI score">
+                <span className="max-w-48 truncate">{i.title}</span>
+                <span className="text-navy rounded-full border px-2 py-0.5 font-semibold tabular-nums">{Math.round(d.evaluation.weighted_score)}</span>
+              </button>
+            )}
+            </div>
 
             <TabsContent value="overview" className="space-y-5">
               {editing && d.can_revise && (
@@ -231,12 +234,19 @@ export default function IdeaPage() {
                   )}
                 </CardContent>
               </Card>
+              {!!d.attachments?.length && (
+                <Card className="gap-3 py-5">
+                  <CardHeader className="px-5 sm:px-6"><CardTitle className="flex items-center gap-2 text-base"><Paperclip className="size-4" /> Attachments
+                    <span className="text-muted-foreground text-sm font-normal">({d.attachments.length})</span></CardTitle></CardHeader>
+                  <CardContent className="px-5 sm:px-6"><FileList files={d.attachments} /></CardContent>
+                </Card>
+              )}
               <div className="lg:hidden"><RouteCard detail={d} onChanged={setD} /></div>
               <IdeaLinksCard ideaId={i.id} isReviewer={hasRole(user, "REV")} />
             </TabsContent>
 
             <TabsContent value="ai">
-              <AIReportCard evaluation={d.evaluation} evaluations={d.evaluations} ideaId={i.id}
+              <AIReportCard evidence={d.evidence} evaluation={d.evaluation} evaluations={d.evaluations} ideaId={i.id}
                 canRerun={d.is_submitter || isStaff || hasRole(user, "ADM")} canAccept={d.can_revise} onAccept={startEdit} onChanged={load} />
             </TabsContent>
 

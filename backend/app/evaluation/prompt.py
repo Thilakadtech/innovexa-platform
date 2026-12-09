@@ -1,4 +1,6 @@
-"""Shared prompt for every LLM provider, so results are comparable across models (prompt-v3).
+"""Shared prompt for every LLM provider, so results are comparable across models (prompt-v4).
+
+prompt-v4 asks every rationale to name the profile item it was judged against and why.
 
 prompt-v3 adds the admin-editable company profile and idea types (internal improvement vs
 business growth: new product, new revenue, improving our product, improving a client's product)."""
@@ -59,6 +61,9 @@ Rules:
   (title, description, expected_impact, problem, solution, affected_people, evidence, target_customer,
   market_opportunity, revenue_model), the profile as {src}.company and priorities as {src}.<priority id>.
   Cite nothing else.
+- Justify every rating in its rationale: name the specific strategic priority, product, client domain or
+  constraint from the company profile it was judged against, quote the words in the submission that support it,
+  and say why that gives this rating rather than a higher or lower one (use the rating guide for the criterion).
 - Contributor claims and numbers are self-reported, not verified facts: list them under assumptions.
 - Do not invent measurements, baselines, costs, market sizes, prices, revenue or ROI. Time saved is capacity,
   not cash. If revenue potential has no evidence, say Unknown and ask for it.

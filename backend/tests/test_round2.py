@@ -218,3 +218,28 @@ def test_admin_reveals_company_key_only_after_verification(client, monkeypatch):
     # without demo mode, a password-less identity cannot reveal at all
     monkeypatch.setattr("app.routers.admin.DEMO_MODE", False)
     assert client.post(url, headers=ADMIN, json={"confirm": True}).status_code == 403
+
+
+def test_files_view_and_survive_in_database_store(client, monkeypatch, tmp_path):
+    monkeypatch.setenv("FILE_STORE", "db")
+    monkeypatch.setenv("UPLOAD_DIR", str(tmp_path / "gone"))
+    from pypdf import PdfWriter
+    w, buf = PdfWriter(), io.BytesIO()
+    w.add_blank_page(width=200, height=200)
+    w.write(buf)
+    pdf = buf.getvalue()
+    r = client.post("/api/files", headers=EMP, json={"filename": "plan.pdf", "data_base64": b64(pdf), "purpose": "idea"})
+    assert r.status_code == 201, r.text
+    fid = r.json()["id"]
+    assert not (tmp_path / "gone").exists()  # nothing written to disk
+    v = client.get(f"/api/files/{fid}?inline=true", headers=EMP)
+    assert v.status_code == 200 and v.headers["content-type"] == "application/pdf" and v.content == pdf
+    assert v.headers["content-disposition"].startswith("inline")
+    t = client.post("/api/files", headers=EMP, json={"filename": "notes.docx", "data_base64": b64(docx("Hello team\nSecond line")), "purpose": "idea"}).json()
+    tx = client.get(f"/api/files/{t['id']}/text", headers=EMP).json()
+    assert "Hello team" in tx["text"] and tx["pdf"] is False
+    d = client.get(f"/api/files/{t['id']}?inline=true", headers=EMP)
+    assert d.headers["content-disposition"].startswith("attachment")  # only PDFs are ever inline
+    assert client.get(f"/api/files/{fid}", headers=MGR).status_code == 404  # unsubmitted file: uploader only
+    assert client.delete(f"/api/files/{fid}", headers=EMP).status_code == 204
+    assert client.get(f"/api/files/{fid}", headers=EMP).status_code == 404

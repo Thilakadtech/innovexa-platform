@@ -31,7 +31,7 @@ export const NAV: NavGroup[] = [
   {
     label: "Admin",
     items: [
-      { href: "/settings?tab=setup", label: "Setup", icon: Rocket, show: can.admin },
+      { href: "/settings?tab=setup", label: "Setup", icon: Rocket, show: (u) => can.admin(u) && u.tenant_status === "pending_setup", hint: "Finish setting up, then launch" },
       { href: "/settings?tab=people", label: "People & roles", icon: Users, show: can.admin },
       { href: "/settings?tab=company", label: "Company profile", icon: Building2, show: can.admin },
       { href: "/settings?tab=policy", label: "Approval policy", icon: Scale, show: can.admin },

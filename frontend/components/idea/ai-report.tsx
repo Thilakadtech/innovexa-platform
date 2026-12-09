@@ -14,7 +14,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Separator } from "@/components/ui/separator"
 import { apiFetch } from "@/lib/api"
 import { CATEGORY_LABELS, CONFIDENCE_STYLES, CRITERION_LABELS, CRITERION_WEIGHTS, IDEA_TYPE_LABELS, PRIORITY_LABELS, fmtDate, ideaTypeStyle, providerLabel, ratingTone, scoreTone } from "@/lib/format"
-import type { Evaluation, Meta } from "@/lib/types"
+import type { Evidence, Evaluation, Meta } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
 function List({ items, empty = "None noted" }: { items: string[]; empty?: string }) {
@@ -33,7 +33,8 @@ function Section({ icon: Icon, title, children }: { icon: React.ElementType; tit
 
 export interface CoachSuggestion { title: string; problem: string; solution: string }
 
-export function AIReportCard({ evaluation, evaluations, ideaId, canRerun, canAccept, onAccept, onChanged }: {
+export function AIReportCard({ evaluation, evaluations, ideaId, canRerun, canAccept, onAccept, onChanged, evidence = {} }: {
+  evidence?: Record<string, Evidence>
   evaluation: Evaluation | null
   evaluations: Evaluation[]
   ideaId: string
@@ -48,9 +49,9 @@ export function AIReportCard({ evaluation, evaluations, ideaId, canRerun, canAcc
     apiFetch<Meta>("/api/meta").then((m) => setLabels({ ...PRIORITY_LABELS,
       ...Object.fromEntries((m.strategic_priorities ?? []).map((p) => [p.id, p.label])) })).catch(() => {})
   }, [])
-  const [rubrics, setRubrics] = useState<Record<string, Record<string, { label: string; weight: number }>>>({})
+  const [rubrics, setRubrics] = useState<Record<string, Record<string, { label: string; weight: number; anchors?: string[] }>>>({})
   useEffect(() => {
-    apiFetch<{ versions: { version: string; criteria: { key: string; label: string; weight: number }[] }[] }>("/api/rubric")
+    apiFetch<{ versions: { version: string; criteria: { key: string; label: string; weight: number; anchors?: string[] }[] }[] }>("/api/rubric")
       .then((r) => setRubrics(Object.fromEntries(r.versions.map((v) => [v.version, Object.fromEntries(v.criteria.map((c) => [c.key, c]))]))))
       .catch(() => {})
   }, [])
@@ -130,12 +131,7 @@ export function AIReportCard({ evaluation, evaluations, ideaId, canRerun, canAcc
                       <span className="w-16 text-sm font-semibold tabular-nums">{c.rating == null ? "Unknown" : `${c.rating} / 5`}</span>
                       <Badge variant="outline" className={cn("h-5 px-1.5 text-[10px]", CONFIDENCE_STYLES[c.confidence])}>{c.confidence}</Badge>
                     </div>
-                    <p className="text-muted-foreground mt-1 text-xs">{c.rationale}</p>
-                    {c.references.length > 0 && (
-                      <div className="mt-1 flex flex-wrap gap-1">
-                        {c.references.map((r) => <code key={r} className="bg-muted rounded px-1 text-[10px]" title={refTitle(r, labels)}>{r}</code>)}
-                      </div>
-                    )}
+                    <Justification c={c} evidence={evidence} anchors={rubric[c.key]?.anchors} refLabel={(r) => refTitle(r, labels)} />
                   </div>
                 </div>
               ))}
@@ -311,5 +307,44 @@ function RerunControl({ ideaId, onDone }: { ideaId: string; onDone: () => void }
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  )
+}
+
+
+const EVIDENCE_TONE: Record<Evidence["kind"], string> = {
+  priority: "border-l-[#FF621A] bg-[#FFF3EC]",
+  company: "border-l-navy bg-muted/60",
+  idea: "border-l-[#0B5F57] bg-[#E6F8F6]/60",
+}
+
+/** Why a criterion got its rating: the reasoning, what it was judged against (resolved company-profile items and
+ *  the idea's own words), and the rating guide for the criterion. */
+function Justification({ c, evidence, anchors, refLabel }: {
+  c: Evaluation["report"] extends infer R ? R extends { criteria: (infer C)[] } ? C : never : never
+  evidence: Record<string, Evidence>; anchors?: string[]; refLabel: (r: string) => string
+}) {
+  const items = c.references.map((r: string) => ({ r, e: evidence[r] }))
+  const order = { priority: 0, company: 1, idea: 2 } as const
+  items.sort((a: { e?: Evidence }, b: { e?: Evidence }) => (a.e ? order[a.e.kind] : 3) - (b.e ? order[b.e.kind] : 3))
+  return (
+    <div className="mt-1.5 space-y-1.5">
+      <p className="text-foreground/80 text-[13px] leading-relaxed"><span className="font-medium">Why: </span>{c.rationale}</p>
+      {items.length > 0 && (
+        <div className="space-y-1">
+          <div className="text-muted-foreground text-[11px] font-semibold tracking-wide uppercase">Judged against</div>
+          <ul className="space-y-1">
+            {items.map(({ r, e }: { r: string; e?: Evidence }) => (
+              <li key={r} className={cn("rounded-md border-l-2 px-2.5 py-1.5 text-xs", e ? EVIDENCE_TONE[e.kind] : "border-l-muted bg-muted/40")} title={r}>
+                <span className="font-medium">{e?.label ?? refLabel(r)}</span>
+                {e?.quote && <span className="text-muted-foreground"> · &ldquo;{e.quote}&rdquo;</span>}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {anchors && anchors.length >= 3 && (
+        <p className="text-muted-foreground text-[11px]">Rating guide: 1 = {anchors[0]} · 3 = {anchors[1]} · 5 = {anchors[2]}</p>
+      )}
+    </div>
   )
 }

@@ -147,7 +147,7 @@ export default function HomePage() {
     next = <Button asChild size="lg" className="h-12"><Link href={`/ideas/${revise[0].id}`}>Update it now <ArrowRight /></Link></Button>
   } else if (admin && setup && pending) {
     headline = `Let's finish setting up ${setup.tenant.name}.`
-    next = <Button asChild size="lg" className="h-12"><Link href="/settings">Continue setup <ArrowRight /></Link></Button>
+    next = <Button asChild size="lg" className="h-12"><Link href="/settings?tab=setup">Continue setup <ArrowRight /></Link></Button>
   } else if (emp) {
     headline = "What could work better here?"
   } else if (admin) {
@@ -162,7 +162,7 @@ export default function HomePage() {
     { label: "Approved", value: mine ? approved : "–", href: "/employee?group=approved" },
   )
   if (owner) chips.push({ label: "My initiatives", value: inits ? inits.length : "–", href: "/delivery" })
-  if (admin && setup) chips.push({ label: "Setup steps done", value: `${done}/${total}`, href: "/settings" })
+  if (admin && setup && pending) chips.push({ label: "Setup steps done", value: `${done}/${total}`, href: "/settings?tab=setup" })
 
   return (
     <div className="space-y-6">

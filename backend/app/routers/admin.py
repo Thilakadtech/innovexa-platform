@@ -52,7 +52,8 @@ def user_public(u: User) -> dict:
 @router.get("/me")
 def me(user: Actor = Depends(current_user), session: Session = Depends(get_session)):
     t = session.get(Tenant, user.tenant_id)
-    return {**user.public(), "tenant_name": t.name if t else None, "tenant_is_demo": bool(t and t.is_demo)}
+    return {**user.public(), "tenant_name": t.name if t else None, "tenant_is_demo": bool(t and t.is_demo),
+            "tenant_status": t.status if t else None}
 
 
 @router.get("/meta")

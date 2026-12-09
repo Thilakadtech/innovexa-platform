@@ -252,7 +252,11 @@ export interface IdeaDetail {
   can_route: boolean
   is_submitter: boolean
   attachments?: import("./api").Attachment[]
+  /** What each assessment reference points to: the company-profile priority or the idea text it quotes. */
+  evidence?: Record<string, Evidence>
 }
+
+export interface Evidence { kind: "priority" | "company" | "idea"; label: string; quote: string }
 
 export interface ProviderInfo {
   name: string

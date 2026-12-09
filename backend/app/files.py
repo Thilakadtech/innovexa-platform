@@ -51,19 +51,56 @@ def safe_name(name: str) -> str:
     return re.sub(r"[^\w.\- ()]", "_", base)[:120]
 
 
+def _store_mode() -> str:
+    """Where original files live: "disk" (UPLOAD_DIR, default) or "db" (the FileBlob table, for hosts whose
+    disk is wiped on restart, e.g. Render's free plan). Reads check both, so switching modes loses nothing."""
+    return (os.getenv("FILE_STORE") or "disk").lower()
+
+
+def _path(tenant_id: str, att_id: str) -> Path:
+    return upload_dir() / re.sub(r"[^\w\-]", "_", tenant_id) / att_id
+
+
+def _blob_key(tenant_id: str, att_id: str) -> str:
+    return f"{tenant_id}/{att_id}"
+
+
 def store(tenant_id: str, att_id: str, data: bytes) -> None:
-    d = upload_dir() / re.sub(r"[^\w\-]", "_", tenant_id)
-    d.mkdir(parents=True, exist_ok=True)
-    (d / att_id).write_bytes(data)
+    if _store_mode() == "db":
+        from sqlmodel import Session
+        from .db import engine
+        from .models import FileBlob
+        with Session(engine) as s:
+            s.merge(FileBlob(key=_blob_key(tenant_id, att_id), data=data))
+            s.commit()
+        return
+    p = _path(tenant_id, att_id)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_bytes(data)
 
 
 def load(tenant_id: str, att_id: str) -> Optional[bytes]:
-    p = upload_dir() / re.sub(r"[^\w\-]", "_", tenant_id) / att_id
+    from sqlmodel import Session
+    from .db import engine
+    from .models import FileBlob
+    with Session(engine) as s:
+        b = s.get(FileBlob, _blob_key(tenant_id, att_id))
+        if b is not None:
+            return bytes(b.data)
+    p = _path(tenant_id, att_id)
     return p.read_bytes() if p.exists() else None
 
 
 def remove(tenant_id: str, att_id: str) -> None:
-    p = upload_dir() / re.sub(r"[^\w\-]", "_", tenant_id) / att_id
+    from sqlmodel import Session
+    from .db import engine
+    from .models import FileBlob
+    with Session(engine) as s:
+        b = s.get(FileBlob, _blob_key(tenant_id, att_id))
+        if b is not None:
+            s.delete(b)
+            s.commit()
+    p = _path(tenant_id, att_id)
     if p.exists():
         p.unlink()
 

@@ -11,7 +11,7 @@ New columns are nullable so feature modules that insert ideas with plain SQL
 from datetime import datetime, timezone
 from typing import Optional
 
-from sqlalchemy import JSON, Column, Text
+from sqlalchemy import JSON, Column, LargeBinary, Text
 from sqlmodel import Field, SQLModel
 
 
@@ -289,3 +289,11 @@ class Attachment(SQLModel, table=True):
     uploaded_by: str = ""
     uploaded_by_id: Optional[str] = Field(default=None, index=True)
     created_at: datetime = Field(default_factory=utcnow)
+
+
+class FileBlob(SQLModel, table=True):
+    """Original bytes of an uploaded file when FILE_STORE=db (hosting without a persistent disk).
+    Keyed by "<tenant_id>/<attachment id>"; only ever read through the attachment that owns it,
+    after that attachment's access check, so it carries no tenant_id column of its own."""
+    key: str = Field(primary_key=True)
+    data: bytes = Field(sa_column=Column(LargeBinary, nullable=False))

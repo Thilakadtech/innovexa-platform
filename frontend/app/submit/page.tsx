@@ -2,7 +2,7 @@
 
 import { useRouter, useSearchParams } from "next/navigation"
 import { Suspense, useEffect, useRef, useState } from "react"
-import { Check, Loader2, MessageSquareText, Save, Send, Sparkles, Undo2, UserCheck } from "lucide-react"
+import { ArrowLeft, Check, Loader2, MessageSquareText, Save, Send, Sparkles, Undo2, UserCheck, X } from "lucide-react"
 
 import { FileDrop } from "@/components/file-drop"
 import { EMPTY_IDEA, IdeaForm, ideaPayload, ideaValid, type IdeaFields } from "@/components/idea/idea-form"
@@ -10,8 +10,9 @@ import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { PageHeader } from "@/components/page-header"
 import { Card, CardContent } from "@/components/ui/card"
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Skeleton } from "@/components/ui/skeleton"
-import { apiFetch, type Attachment } from "@/lib/api"
+import { apiFetch, getSession, homeFor, type Attachment } from "@/lib/api"
 import type { IdeaDetail, IdeaDetails } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
@@ -72,6 +73,18 @@ function Submit() {
   const [formKey, setFormKey] = useState(0)
   const [savedAt, setSavedAt] = useState<Date | null>(null)
   const first = useRef(true)
+  const [leaving, setLeaving] = useState(false)
+  const back = (() => { const u = getSession(); return u ? homeFor(u) : "/home" })()
+  const dirty = !!(value.description.trim() || value.title.trim() || value.expected_impact.trim() || files.length)
+  const cancel = () => (dirty ? setLeaving(true) : router.push(back))
+
+  // Warn before closing the tab or reloading with unsent text (the draft is kept on this device either way).
+  useEffect(() => {
+    if (!dirty || busy) return
+    const h = (e: BeforeUnloadEvent) => { e.preventDefault() }
+    window.addEventListener("beforeunload", h)
+    return () => window.removeEventListener("beforeunload", h)
+  }, [dirty, busy])
 
   // Autosave the draft on this device so nothing is lost on a refresh or a closed tab.
   useEffect(() => {
@@ -122,7 +135,13 @@ function Submit() {
 
   return (
     <div className="w-full">
-      <PageHeader title="Share an idea" sub="Write it in your own words. AI adds structure and a first score; people make the decision." />
+      <nav aria-label="Breadcrumb" className="mb-3">
+        <button type="button" onClick={cancel} className="text-muted-foreground hover:text-navy inline-flex items-center gap-1 text-sm">
+          <ArrowLeft className="size-4" /> Back
+        </button>
+      </nav>
+      <PageHeader title="Share an idea" sub="Write it in your own words. AI adds structure and a first score; people make the decision."
+        actions={<Button variant="outline" onClick={cancel}><X /> Cancel</Button>} />
       {restored && value.description && (
         <div role="status" className="bg-secondary text-secondary-foreground mb-4 flex flex-wrap items-center gap-2 rounded-xl px-4 py-2.5 text-sm">
           <Save className="size-4" aria-hidden /> We restored the draft you started earlier.
@@ -183,6 +202,7 @@ function Submit() {
               <Button size="lg" className="w-full" onClick={submit} disabled={!ideaValid(value) || busy || drafting}>
                 {busy ? <Loader2 className="animate-spin" /> : <Send />} {busy ? "Submitting…" : "Submit idea"}
               </Button>
+              <Button variant="ghost" className="w-full" onClick={cancel} disabled={busy}>Cancel</Button>
               <p className="text-muted-foreground text-center text-xs" aria-live="polite">
                 {savedAt ? `Draft saved on this device at ${savedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "Your words and files are always kept as written."}
               </p>
@@ -207,6 +227,28 @@ function Submit() {
           </Card>
         </aside>
       </div>
+      <Dialog open={leaving} onOpenChange={setLeaving}>
+        <DialogContent className="rounded-2xl">
+          <DialogHeader>
+            <DialogTitle>Leave without submitting?</DialogTitle>
+            <DialogDescription>Your idea hasn&apos;t been sent. You can keep the draft on this device and finish it later, or discard it.</DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="gap-2 sm:justify-between">
+            <Button variant="ghost" onClick={() => setLeaving(false)}>Keep editing</Button>
+            <div className="flex flex-col-reverse gap-2 sm:flex-row">
+              <Button variant="outline" className="text-destructive" onClick={() => {
+                localStorage.removeItem(STORE)
+                files.forEach((f) => apiFetch(`/api/files/${f.id}`, { method: "DELETE" }).catch(() => {}))
+                router.push(back)
+              }}>Discard draft</Button>
+              <Button onClick={() => {
+                if (value.description.trim() || value.title.trim()) localStorage.setItem(STORE, JSON.stringify(value))
+                router.push(back)
+              }}>Save draft and leave</Button>
+            </div>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

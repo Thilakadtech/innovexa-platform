@@ -189,3 +189,14 @@ def test_each_sample_has_reasoned_criteria(client, iid):
     rep = client.get(f"/api/ideas/{iid}", headers=MGR).json()["evaluation"]["report"]
     assert rep["summary"] and rep["recommended_next_step"] and rep["uncertainty"]
     assert "approve" not in rep["recommended_next_step"].lower().split()  # AI never decides
+
+
+def test_assessment_references_resolve_to_readable_evidence(client):
+    d = client.get("/api/ideas/IDEA-003", headers=EMP).json()
+    ev = d["evidence"]
+    refs = [r for c in d["evaluation"]["report"]["criteria"] for r in c["references"]]
+    assert refs and all(r in ev for r in refs)
+    pri = [v for k, v in ev.items() if v["kind"] == "priority"]
+    assert pri and pri[0]["label"].startswith("Strategic priority: ") and pri[0]["quote"]
+    idea = [v for v in ev.values() if v["kind"] == "idea"]
+    assert any(v["label"] == "From the idea: Description" and v["quote"] for v in idea)

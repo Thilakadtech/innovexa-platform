@@ -40,7 +40,7 @@ function AcceptInvite() {
         method: "POST", body: JSON.stringify({ token, password: pw }),
       })
       const s: SessionUser = { id: u.id, name: u.name, department: u.department, roles: u.roles, title: u.title,
-        tenant_name: u.tenant_name, password_login: true }
+        tenant_name: u.tenant_name, password_login: true, tenant_status: (u as { tenant_status?: string }).tenant_status ?? null }
       setSession(s)
       router.push(homeFor(s))
     } catch (err) {

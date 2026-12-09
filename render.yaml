@@ -6,8 +6,8 @@
 # Plans: everything starts on Render's free tier. Free limits to know:
 #   - web services sleep after 15 minutes idle; the first visit after that takes about a minute
 #   - free Postgres expires 30 days after creation (upgrade it in the dashboard to keep the data)
-#   - files on a free service are lost on every restart or redeploy, so idea attachments do not survive.
-#     To keep them: give innovexa-api a paid plan and uncomment its `disk` block and UPLOAD_DIR below.
+#   - files on a free service's disk are lost on every restart, so uploaded documents are kept in the
+#     database instead (FILE_STORE=db below; the free database holds 1 GB).
 
 services:
   - type: web
@@ -19,10 +19,6 @@ services:
     buildCommand: pip install -r requirements.txt
     startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips "*"
     healthCheckPath: /api/health
-    # disk:
-    #   name: uploads
-    #   mountPath: /var/data
-    #   sizeGB: 1
     envVars:
       - key: PYTHON_VERSION
         value: 3.13.5
@@ -42,6 +38,9 @@ services:
       # set it to "false" before real people or real company data use the site.
       - key: DEMO_MODE
         value: "true"
+      # Keep uploaded documents in Postgres, not on the (wiped-on-restart) free-plan disk.
+      - key: FILE_STORE
+        value: db
       - key: COOKIE_SECURE
         value: "true"
       - key: SEED_MODE
@@ -51,8 +50,6 @@ services:
       # Optional server-wide AI keys. Leave blank to use the offline rubric or keys that admins add in the app.
       - key: GEMINI_API_KEY
         sync: false
-      # - key: UPLOAD_DIR
-      #   value: /var/data/uploads
 
   - type: web
     name: innovexa-web

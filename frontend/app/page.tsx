@@ -68,7 +68,7 @@ export default function LoginPage() {
     try {
       const u = await apiFetch<User>("/api/auth/login", { method: "POST", body: JSON.stringify({ email, password }) })
       const s: SessionUser = { id: u.id, name: u.name, department: u.department, roles: u.roles, title: u.title,
-        tenant_name: u.tenant_name, password_login: true }
+        tenant_name: u.tenant_name, password_login: true, tenant_status: (u as { tenant_status?: string }).tenant_status ?? null }
       setSession(s)
       router.push(homeFor(s))
     } catch (err) {

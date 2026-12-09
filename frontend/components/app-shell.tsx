@@ -11,7 +11,7 @@ import { CommandPalette } from "@/components/command-palette"
 import { Button } from "@/components/ui/button"
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet"
 import { can, isPlatformOnly, routeAccess } from "@/lib/access"
-import { apiFetch, homeFor, signOut, type SessionUser } from "@/lib/api"
+import { apiFetch, homeFor, setSession, signOut, type SessionUser } from "@/lib/api"
 import { ROLE_LABELS } from "@/lib/format"
 import { navFor } from "@/lib/nav"
 import type { IdeaSummary } from "@/lib/types"
@@ -24,7 +24,7 @@ function initials(name: string) {
 
 function isActive(href: string, pathname: string, tab: string | null) {
   const [path, query] = href.split("?")
-  if (query) return pathname === path && (tab ?? "setup") === new URLSearchParams(query).get("tab")
+  if (query) return pathname === path && (tab ?? "company") === new URLSearchParams(query).get("tab")
   return pathname === path || (path !== "/platform" && pathname.startsWith(path + "/"))
 }
 
@@ -136,6 +136,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (ready && !user && !isPublic) router.replace("/")
   }, [ready, user, isPublic, router])
+
+  // Keep the workspace status fresh (e.g. setup finished in another tab), so menus and home follow it.
+  useEffect(() => {
+    if (!user || isPublic) return
+    apiFetch<{ tenant_status?: string | null }>("/api/me").then((m) => {
+      if ((m.tenant_status ?? null) !== (user.tenant_status ?? null)) setSession({ ...user, tenant_status: m.tenant_status ?? null })
+    }).catch(() => {})
+  }, [user, isPublic])
 
   // How many ideas wait on this person (triage, review, decision or their own revision).
   useEffect(() => {

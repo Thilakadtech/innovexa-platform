@@ -135,7 +135,8 @@ def evaluate_offline(idea: dict) -> AIReport:
     products_hit = [n for n in product_names if n in text]
     company_fit = bool(domains or products_hit)
     revenue_evidence = bool(_has(text, REVENUE_EVIDENCE)) or bool(idea.get("revenue_model"))
-    priorities = [pid for pid, (_, kw) in PRIORITY_RULES.items() if _has(text, kw) and pid in profile_priorities]
+    matched = {pid: _has(text, kw) for pid, (_, kw) in PRIORITY_RULES.items() if pid in profile_priorities}
+    priorities = [pid for pid, words in matched.items() if words]
     if growth and "priority-07" in profile_priorities and idea_type in ("new_product", "new_revenue") \
             and "priority-07" not in priorities:
         priorities.append("priority-07")
@@ -178,7 +179,14 @@ def evaluate_offline(idea: dict) -> AIReport:
                       f"Benefit is stated qualitatively ({claim}).")
     align = {0: 1, 1: 3, 2: 4}.get(len(priorities), 5)
     names = [profile_priorities.get(p, PRIORITY_RULES[p][0]) for p in priorities]
-    align_why = (f"Supports {', '.join(names)}." if names else "No demonstrated fit to the configured priorities.")
+    def _why_priority(pid: str, name: str) -> str:
+        words = ", ".join(f'"{w.strip()}"' for w in (matched.get(pid) or [])[:3])
+        return f'"{name}" (the idea mentions {words})' if words else f'"{name}" (follows from its type: {TYPE_LABEL[idea_type].lower()})'
+    rule = "Rule: no match = 1/5, one = 3/5, two = 4/5, three or more = 5/5"
+    align_why = (f"Judged against the company's strategic priorities. Supports "
+                 + "; ".join(_why_priority(p, n) for p, n in zip(priorities, names))
+                 + f". {len(priorities)} matched. {rule}."
+                 if names else f"Judged against the company's strategic priorities: none is mentioned or implied by the idea. {rule}.")
     feas = 5 if physical else 4 - (1 if len(integrations) >= 2 else 0) - (1 if uses_ai else 0)
     feas_why = ("Simple procurement and setup; no software integration." if physical else
                 (f"Needs integration with {', '.join(integrations)}." if integrations else
@@ -225,11 +233,11 @@ def evaluate_offline(idea: dict) -> AIReport:
                           + (f" Builds on the company's existing {fit_txt}." if company_fit else ""))
         if company_fit:
             align = min(5, align + 1)
-            align_why += f" Fits {company}'s focus on {fit_txt}."
+            align_why += f" Plus one level: it builds on {company}'s {fit_txt} (company profile)."
             align_refs.append(company_ref)
         else:
             align = max(1, align - 1)
-            align_why += f" Outside the domains and products in the company profile, so fit is weaker."
+            align_why += " Minus one level: it is outside the domains and products in the company profile."
             align_refs.append(company_ref)
         if idea_type in ("new_product", "new_revenue"):
             feas -= 1

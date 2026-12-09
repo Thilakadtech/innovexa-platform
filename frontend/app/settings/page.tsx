@@ -31,7 +31,7 @@ interface PolicyView {
 }
 
 const SECTIONS: Record<string, { title: string; sub: string; body: () => React.ReactNode }> = {
-  setup: { title: "Setup", sub: "Complete these steps, then launch your workspace.", body: () => <SetupCard /> },
+  setup: { title: "Set up your workspace", sub: "A few steps, one at a time. You can come back to any step before you launch.", body: () => <SetupCard policy={<PolicySettings />} /> },
   people: { title: "People & roles", sub: "Invite people and choose what each person can do.", body: () => <PeopleCard /> },
   company: { title: "Company profile", sub: "What the AI knows about you, and how ideas are scored.", body: () => <div className="space-y-6"><CompanyProfileCard editable /><ScoringCard /><DepartmentsCard /></div> },
   policy: { title: "Approval policy", sub: "Who decides which ideas. Every change is a new version.", body: () => <PolicySettings /> },
@@ -40,8 +40,8 @@ const SECTIONS: Record<string, { title: string; sub: string; body: () => React.R
 }
 
 export default function SettingsPage() {
-  const tab = useSearchParams().get("tab") ?? "setup"
-  const s = SECTIONS[tab] ?? SECTIONS.setup
+  const tab = useSearchParams().get("tab") ?? "company"
+  const s = SECTIONS[tab] ?? SECTIONS.company
   return (
     <div>
       <PageHeader title={s.title} sub={s.sub} />

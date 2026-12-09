@@ -97,15 +97,32 @@ def list_files(purpose: Literal["idea", "company"] = "company", idea_id: Optiona
 
 
 @router.get("/files/{att_id}")
-def download(att_id: str, user: Actor = Depends(current_user), session: Session = Depends(get_session)):
+def download(att_id: str, inline: bool = False, user: Actor = Depends(current_user),
+             session: Session = Depends(get_session)):
+    """The original file. inline=true serves a PDF for the in-app viewer; every other type is always a download
+    (never rendered by the browser, so an uploaded HTML or script file cannot run on this site)."""
     a = get_attachment(session, user, att_id)
     data = F.load(user.tenant_id or "default", a.id)
     if data is None:
-        raise HTTPException(404, "The stored file is missing")
+        raise HTTPException(404, "The stored file is missing (it was uploaded before files were kept in the database "
+                                 "and the server has since restarted). Please upload it again.")
     safe = a.filename.replace('"', "")
+    is_pdf = a.filename.lower().endswith(".pdf") and data[:5] == b"%PDF-"
+    if inline and is_pdf:
+        return Response(data, media_type="application/pdf",
+                        headers={"Content-Disposition": f'inline; filename="{safe}"', "X-Content-Type-Options": "nosniff",
+                                 "Content-Security-Policy": "sandbox; default-src 'none'"})
     return Response(data, media_type="application/octet-stream",
                     headers={"Content-Disposition": f'attachment; filename="{safe}"',
                              "X-Content-Type-Options": "nosniff"})
+
+
+@router.get("/files/{att_id}/text")
+def file_text(att_id: str, user: Actor = Depends(current_user), session: Session = Depends(get_session)):
+    """Readable text of a file, for previewing Word, PowerPoint, Excel, CSV, text and Markdown in the app."""
+    a = get_attachment(session, user, att_id)
+    return {"id": a.id, "filename": a.filename, "text": a.text or "", "note": a.note,
+            "pdf": a.filename.lower().endswith(".pdf")}
 
 
 @router.delete("/files/{att_id}", status_code=204)
