@@ -1,31 +1,39 @@
 "use client"
 
 import Link from "next/link"
-import { useEffect, useState } from "react"
-import { CheckCircle2, Flag, Plus, Scale, XCircle } from "lucide-react"
+import { Suspense, useEffect, useState } from "react"
+import { useRouter, useSearchParams } from "next/navigation"
+import { CheckCircle2, Flag, Plus, Scale, X, XCircle } from "lucide-react"
 
 import { IdeaTable } from "@/components/idea-table"
 import { PageHeader } from "@/components/page-header"
-import { StatTile } from "@/components/stat-tile"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { apiFetch } from "@/lib/api"
 import type { IdeaSummary } from "@/lib/types"
+import { cn } from "@/lib/utils"
 
-const GROUPS: { key: string; label: string; s: string[]; icon: React.ElementType; tone: "default" | "warning" | "teal" }[] = [
-  { key: "review", label: "In review", s: ["Submitted", "Under Review", "Decision Pending"], icon: Scale, tone: "default" },
-  { key: "revise", label: "Need your update", s: ["Needs Revision"], icon: Flag, tone: "warning" },
-  { key: "approved", label: "Approved", s: ["Approved", "In Implementation", "Implemented", "Impact Verified", "Closed"], icon: CheckCircle2, tone: "teal" },
-  { key: "closed", label: "Not progressed", s: ["Rejected", "Parked", "Withdrawn"], icon: XCircle, tone: "default" },
+const GROUPS: { key: string; label: string; s: string[]; icon: React.ElementType; ring: string }[] = [
+  { key: "review", label: "In review", s: ["Submitted", "Under Review", "Decision Pending"], icon: Scale, ring: "bg-muted text-navy" },
+  { key: "revise", label: "Need your update", s: ["Needs Revision"], icon: Flag, ring: "bg-[#FFF4DA] text-warning" },
+  { key: "approved", label: "Approved", s: ["Approved", "In Implementation", "Implemented", "Impact Verified", "Closed"], icon: CheckCircle2, ring: "bg-secondary text-[#0B5F57]" },
+  { key: "closed", label: "Not progressed", s: ["Rejected", "Parked", "Withdrawn"], icon: XCircle, ring: "bg-muted text-muted-foreground" },
 ]
 
-export default function MyIdeas() {
+export default function MyIdeasPage() {
+  return <Suspense fallback={<Skeleton className="h-40" />}><MyIdeas /></Suspense>
+}
+
+/** The contributor's own ideas. The four tiles are the filters (one control, not tiles plus tabs). */
+function MyIdeas() {
+  const router = useRouter()
+  const params = useSearchParams()
   const [ideas, setIdeas] = useState<IdeaSummary[] | null>(null)
   const [error, setError] = useState("")
-  const [tab, setTab] = useState("all")
+  const tab = params.get("group") ?? "all"
+  const setTab = (k: string) => router.replace(k === "all" ? "/employee" : `/employee?group=${k}`, { scroll: false })
   useEffect(() => {
     apiFetch<IdeaSummary[]>("/api/ideas?mine=true").then(setIdeas).catch((e) => setError(e.message))
   }, [])
@@ -35,21 +43,39 @@ export default function MyIdeas() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="My ideas" actions={<Button asChild><Link href="/submit"><Plus /> Submit an idea</Link></Button>} />
+      <PageHeader title="My ideas" sub={ideas ? `${ideas.length} submitted` : undefined} />
       {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {GROUPS.map((x) => <StatTile key={x.key} icon={x.icon} tone={x.tone} label={x.label} value={ideas ? count(x.s) : "–"} />)}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" role="group" aria-label="Filter my ideas">
+        {GROUPS.map((x) => {
+          const on = tab === x.key
+          return (
+            <button key={x.key} type="button" aria-pressed={on} onClick={() => setTab(on ? "all" : x.key)}
+              className={cn("bg-card focus-visible:ring-ring flex items-start gap-3 rounded-xl border p-4 text-left shadow-xs transition-colors focus-visible:ring-2 focus-visible:outline-none sm:p-5",
+                on ? "border-navy ring-navy ring-1" : "hover:bg-muted/50")}>
+              <span className={cn("grid size-10 shrink-0 place-items-center rounded-lg", x.ring)}><x.icon className="size-5" /></span>
+              <span className="min-w-0">
+                <span className="text-muted-foreground block text-sm">{x.label}</span>
+                <span className="block text-2xl font-semibold tabular-nums">{ideas ? count(x.s) : "–"}</span>
+              </span>
+            </button>
+          )
+        })}
       </div>
-      <Tabs value={tab} onValueChange={setTab}>
-        <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
-          <TabsList>
-            <TabsTrigger value="all">All</TabsTrigger>
-            {GROUPS.map((x) => <TabsTrigger key={x.key} value={x.key}>{x.label}</TabsTrigger>)}
-          </TabsList>
+      {g && (
+        <div className="flex items-center gap-2 text-sm">
+          <span className="text-muted-foreground">Showing <span className="text-foreground font-medium">{g.label.toLowerCase()}</span></span>
+          <Button variant="ghost" size="sm" onClick={() => setTab("all")}><X /> Show all</Button>
         </div>
-      </Tabs>
+      )}
       <Card className="py-0">
-        {ideas ? <IdeaTable ideas={shown} showScore={false} empty={ideas.length ? "Nothing in this group." : "You haven't submitted an idea yet."} /> : <Skeleton className="m-4 h-32" />}
+        {ideas ? (
+          ideas.length ? <IdeaTable ideas={shown} showScore={false} empty="Nothing in this group." /> : (
+            <div className="flex flex-col items-center gap-3 py-12 text-center">
+              <p className="text-muted-foreground text-sm">You haven&apos;t submitted an idea yet.</p>
+              <Button asChild size="sm"><Link href="/submit"><Plus /> Submit your first idea</Link></Button>
+            </div>
+          )
+        ) : <Skeleton className="m-4 h-32" />}
       </Card>
     </div>
   )

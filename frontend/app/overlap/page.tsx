@@ -5,42 +5,32 @@ import { useCallback, useEffect, useState } from "react";
 import { Loader2, RefreshCw } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
+import { Card, CardContent } from "@/components/ui/card";
 import { getSession } from "@/lib/api";
-import { overlapApi, type ClustersResponse, type Explanation, type IdeaFields } from "@/lib/overlap";
+import { overlapApi, type ClustersResponse, type Explanation } from "@/lib/overlap";
 import { ClusterCard } from "@/components/overlap/ClusterCard";
 import { MergeDialog } from "@/components/overlap/MergeDialog";
 import { OverlapExplanation } from "@/components/overlap/OverlapExplanation";
-import { SimilarIdeasPanel } from "@/components/overlap/SimilarIdeasPanel";
 
 export default function OverlapPage() {
   const [data, setData] = useState<ClustersResponse | null>(null);
-  const [cfg, setCfg] = useState<string>("");
   const [explanation, setExplanation] = useState<Explanation | null>(null);
   const [explaining, setExplaining] = useState(false);
+  const [openKey, setOpenKey] = useState<string | null>(null);
   const [mergeIds, setMergeIds] = useState<string[] | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [draft, setDraft] = useState<IdeaFields>({
-    title: "Book test servers from chat", department: "QA",
-    description: "Let testers reserve a staging environment for a time slot so nobody deploys over their test run.",
-    expected_impact: "Fewer broken regression runs.",
-  });
   const me = typeof window !== "undefined" ? getSession()?.name : undefined;
 
   const [tick, setTick] = useState(0);
   const load = useCallback(() => setTick(t => t + 1), []);
   useEffect(() => {
     let cancelled = false;
-    Promise.all([overlapApi.clusters(), overlapApi.config()])
-      .then(([c, conf]) => {
+    overlapApi.clusters()
+      .then(c => {
         if (cancelled) return;
         setError(null);
         setData(c);
-        setCfg(`embeddings: ${conf.embedding_provider} · explanations: ${conf.llm_provider === "none" ? "heuristic" : conf.llm_provider}`);
       })
       .catch(e => { if (!cancelled) setError((e as Error).message); });
     return () => { cancelled = true; };
@@ -60,47 +50,25 @@ export default function OverlapPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Duplicates" sub={cfg ?? "Ideas that look alike. Merge them or link them as related."}
+      <PageHeader title="Duplicates" sub="Ideas that look alike. Compare them, then merge or link them as related."
         actions={<Button variant="outline" onClick={load}><RefreshCw />Re-scan</Button>} />
       {notice && <Alert><AlertDescription>{notice}</AlertDescription></Alert>}
       {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
 
-      <div className="grid gap-6 lg:grid-cols-[360px_1fr]">
-        <div className="space-y-4">
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">Try a new idea</CardTitle>
-              <CardDescription>Employees see similar ideas while they type, before submitting.</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              {(["title", "department"] as const).map(k => (
-                <div key={k}><Label className="capitalize">{k}</Label>
-                  <Input value={draft[k]} onChange={e => setDraft({ ...draft, [k]: e.target.value })} /></div>
-              ))}
-              <div><Label>Description</Label>
-                <Textarea rows={4} value={draft.description} onChange={e => setDraft({ ...draft, description: e.target.value })} /></div>
-              <div><Label>Expected impact</Label>
-                <Input value={draft.expected_impact} onChange={e => setDraft({ ...draft, expected_impact: e.target.value })} /></div>
-            </CardContent>
-          </Card>
-          <SimilarIdeasPanel fields={draft} />
-        </div>
-
-        <div className="space-y-4">
+      <div className="space-y-4">
           {!data ? <div className="flex justify-center py-16"><Loader2 className="h-6 w-6 animate-spin" /></div> :
-            data.clusters.length === 0 ? <Card><CardContent className="py-10 text-center text-muted-foreground">No overlapping ideas right now.</CardContent></Card> :
-            data.clusters.map((c, i) => (
-              <ClusterCard key={c.idea_ids.join()} c={c} n={i + 1}
-                onExplain={() => explain(c.idea_ids)} onMerge={() => setMergeIds(c.idea_ids)} onLink={() => linkAll(c.idea_ids)} />
-            ))}
-          {explaining && <div className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Analysing overlap…</div>}
-          {explanation && <OverlapExplanation x={explanation} onMerge={() => setMergeIds(explanation.idea_ids)} onLink={() => linkAll(explanation.idea_ids)} />}
-          {data?.provider && (
-            <p className="text-xs text-muted-foreground">
-              Embeddings: {data.provider} · thresholds: duplicate {data.thresholds.duplicate}, overlapping {data.thresholds.overlapping}
-            </p>
-          )}
-        </div>
+            data.clusters.length === 0 ? <Card><CardContent className="py-10 text-center text-muted-foreground">No look-alike ideas right now. New submissions are checked automatically.</CardContent></Card> :
+            data.clusters.map((c, i) => {
+              const key = c.idea_ids.join();
+              return (
+                <div key={key} className="space-y-3">
+                  <ClusterCard c={c} n={i + 1}
+                    onExplain={() => { setOpenKey(key); explain(c.idea_ids); }} onMerge={() => setMergeIds(c.idea_ids)} onLink={() => linkAll(c.idea_ids)} />
+                  {openKey === key && explaining && <div className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Comparing…</div>}
+                  {openKey === key && explanation && <OverlapExplanation x={explanation} onMerge={() => setMergeIds(explanation.idea_ids)} onLink={() => linkAll(explanation.idea_ids)} />}
+                </div>
+              );
+            })}
       </div>
 
       {mergeIds && <MergeDialog key={mergeIds.join()} ideaIds={mergeIds} open onOpenChange={o => !o && setMergeIds(null)}

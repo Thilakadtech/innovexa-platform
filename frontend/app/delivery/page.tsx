@@ -133,6 +133,19 @@ export default function PortfolioPage() {
       <Card>
         <CardHeader><CardTitle>Initiatives</CardTitle></CardHeader>
         <CardContent>
+          <ul className="divide-y md:hidden">
+            {data.initiatives.map((i) => (
+              <li key={i.id}>
+                <Link href={`/delivery/${i.id}`} className="block space-y-2 py-3 active:bg-muted">
+                  <div className="flex items-start justify-between gap-3"><span className="font-medium">{i.title}</span><HealthBadge health={i.health} /></div>
+                  <div className="text-xs text-muted-foreground">{i.owner} · <span className="capitalize">{i.stage.replace("_", " ")}</span> · {i.source_idea_ids.join(", ")}</div>
+                  <div className="flex items-center gap-3"><Progress value={i.milestones_summary.progress_pct} className="h-2 flex-1" />
+                    <span className="text-xs text-muted-foreground tabular-nums">{i.milestones_summary.done}/{i.milestones_summary.total}{i.milestones_summary.overdue ? <span className="text-destructive"> · {i.milestones_summary.overdue} overdue</span> : null}</span></div>
+                </Link>
+              </li>
+            ))}
+          </ul>
+          <div className="hidden md:block">
           <Table>
             <TableHeader><TableRow><TableHead>Initiative</TableHead><TableHead>Owner</TableHead><TableHead>Stage</TableHead><TableHead>Health</TableHead><TableHead>Milestones</TableHead><TableHead className="text-right">Verified attainment</TableHead></TableRow></TableHeader>
             <TableBody>
@@ -160,6 +173,7 @@ export default function PortfolioPage() {
               })}
             </TableBody>
           </Table>
+          </div>
           <p className="mt-3 text-xs text-muted-foreground">ROI scenario (hours × assumed cost per hour, planned): {inr(t.roi_scenario_planned_annual)} a year. A labelled scenario only, never part of verified results.</p>
         </CardContent>
       </Card>
@@ -189,7 +203,7 @@ function ImpactCard({ title, desc, rows, tone }: { title: string; desc: string; 
 function Stat({ label, value, note }: { label: string; value: string; note: React.ReactNode }) {
   return (
     <Card>
-      <CardContent className="pt-6">
+      <CardContent>
         <div className="text-xs text-muted-foreground">{label}</div>
         <div className="mt-1 text-2xl font-semibold">{value}</div>
         <div className="mt-1 line-clamp-2 text-xs text-muted-foreground" title={typeof note === "string" ? note : undefined}>{note}</div>

@@ -100,7 +100,7 @@ export default function InitiativePage() {
             {i.stage === "planning" && <Button onClick={() => act(deliveryApi.start(id))}><Play /> Start implementation</Button>}
             {i.stage === "in_implementation" && (
               <>
-                <div className="grid min-w-72 flex-1 gap-1.5"><Label htmlFor="done-note">Completion note</Label>
+                <div className="grid min-w-0 flex-1 gap-1.5 sm:min-w-72"><Label htmlFor="done-note">Completion note</Label>
                   <Input id="done-note" value={completion} onChange={(e) => setCompletion(e.target.value)} placeholder="What was delivered and how it was checked" /></div>
                 <Button disabled={completion.trim().length < 3} onClick={() => act(deliveryApi.complete(id, completion))}><CheckCircle2 /> Mark implemented</Button>
               </>
@@ -110,15 +110,17 @@ export default function InitiativePage() {
       </Card>
 
       <Card>
-        <CardHeader><CardTitle>Milestones</CardTitle></CardHeader>
+        <CardHeader className="flex flex-row items-center justify-between gap-3"><CardTitle>Milestones</CardTitle>
+          {i.milestones.length > 0 && <span className="text-sm text-muted-foreground tabular-nums">{i.milestones.filter((m) => m.status === "done").length} of {i.milestones.length} done</span>}</CardHeader>
         <CardContent>
           {!i.milestones.length && <p className="text-sm text-muted-foreground">No milestones yet.</p>}
           {i.milestones.map((m) => (
-            <div key={m.id} className="flex items-center gap-3 border-b py-2.5">
-              <Checkbox checked={m.status === "done"} aria-label="Mark done" disabled={!edit}
+            <div key={m.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b py-2.5 last:border-0">
+              <Checkbox checked={m.status === "done"} aria-label={`Mark "${m.title}" done`} disabled={!edit}
+                className="data-[state=checked]:bg-success data-[state=checked]:border-success data-[state=checked]:text-white disabled:opacity-100"
                 onCheckedChange={(c) => act(deliveryApi.updateMilestone(m.id, { status: c ? "done" : "in_progress" }))} />
-              <div className="flex-1">
-                <div className={m.status === "done" ? "text-muted-foreground line-through" : ""}>{m.title}</div>
+              <div className="min-w-0 flex-1">
+                <div className={m.status === "done" ? "text-muted-foreground" : ""}>{m.title}</div>
                 <div className="text-xs text-muted-foreground">{m.owner}</div>
               </div>
               <span className="text-xs text-muted-foreground">
@@ -153,17 +155,17 @@ export default function InitiativePage() {
             <div key={m.id} className="grid gap-4 border-b py-4 md:grid-cols-[1fr_260px]">
               <div className="space-y-2">
                 <div><span className="font-medium">{m.name}</span> <span className="text-xs text-muted-foreground">({m.unit}, {m.direction === "decrease" ? "lower is better" : "higher is better"}{m.recurring ? ", recurring" : ", one-time"})</span></div>
-                <dl className="grid grid-cols-[130px_1fr] gap-y-0.5 text-xs">
-                  <dt className="text-muted-foreground">Baseline</dt><dd>{m.baseline ?? <span className="text-amber-700">unavailable: {m.baseline_unavailable_reason}</span>} {m.baseline_period && `· ${m.baseline_period}`} {m.evidence_ref && `· ${m.evidence_ref}`}</dd>
-                  <dt className="text-muted-foreground">Target</dt><dd>{m.planned} {m.target_period && `· ${m.target_period}`} · {m.planned_source}{" "}
+                <dl className="grid grid-cols-[110px_1fr] gap-x-2 gap-y-0.5 text-xs sm:grid-cols-[130px_1fr]">
+                  <dt className="text-muted-foreground">Baseline</dt><dd>{fmtNum(m.baseline) ?? <span className="text-amber-700">unavailable: {m.baseline_unavailable_reason}</span>} {m.baseline_period && `· ${m.baseline_period}`} {m.evidence_ref && `· ${m.evidence_ref}`}</dd>
+                  <dt className="text-muted-foreground">Target</dt><dd>{fmtNum(m.planned)} {m.target_period && `· ${m.target_period}`} · {m.planned_source}{" "}
                     {m.target_status === "approved"
                       ? <Badge variant="outline" className="border-green-200 bg-green-50 px-1.5 py-0 text-[10px] text-success">approved by {m.target_approved_by}</Badge>
                       : <><Badge variant="outline" className="border-amber-200 bg-amber-50 px-1.5 py-0 text-[10px] text-amber-800">provisional</Badge>
-                        {canApproveTarget && <button type="button" className="text-primary ml-2 text-[11px] underline" onClick={() => act(deliveryApi.approveTarget(m.id))}>Approve target</button>}</>}</dd>
+                        {canApproveTarget && <button type="button" className="text-navy ml-2 text-xs font-medium underline underline-offset-2" onClick={() => act(deliveryApi.approveTarget(m.id))}>Approve target</button>}</>}</dd>
                   {m.contributor_estimate && <><dt className="text-muted-foreground">Contributor estimate</dt><dd className="italic">{m.contributor_estimate}</dd></>}
                   {m.ai_projection && <><dt className="text-muted-foreground">AI projection</dt><dd className="italic">{m.ai_projection}</dd></>}
                   {m.assumptions && <><dt className="text-muted-foreground">Assumptions</dt><dd>{m.assumptions}</dd></>}
-                  <dt className="text-muted-foreground">Verified</dt><dd className="font-medium">{m.verified_actual ?? "–"} {m.verified_attainment_pct != null && `· ${pct(m.verified_attainment_pct)} of target improvement`}</dd>
+                  <dt className="text-muted-foreground">Verified</dt><dd className="font-medium">{fmtNum(m.verified_actual) ?? "–"} {m.verified_attainment_pct != null && `· ${pct(m.verified_attainment_pct)} of target improvement`}</dd>
                   {m.attainment_note && <><dt className="text-muted-foreground">Attainment</dt><dd className="text-muted-foreground">{m.attainment_note}</dd></>}
                 </dl>
                 <Progress value={Math.max(0, Math.min(100, m.verified_attainment_pct ?? 0))} className="h-2" />
@@ -282,7 +284,7 @@ function MeasurementRow({ x, unit, onVerify }: { x: Measurement; unit: string; o
   return (
     <div className="rounded-md border p-2 text-xs">
       <div className="flex flex-wrap items-center gap-2">
-        <b className="text-sm">{x.value} {unit}</b>
+        <b className="text-sm">{fmtNum(x.value)} {unit}</b>
         <span>{x.period || fmtDate(x.on)}</span>
         <span className="text-muted-foreground">evidence {x.evidence_ref || "–"} · reported by {x.reported_by || "–"}</span>
         <Badge variant="outline" className={tone}>{x.verification}{x.verified_by ? ` by ${x.verified_by}` : ""}</Badge>
@@ -317,4 +319,9 @@ function RoiTable({ label, r }: { label: string; r: Roi | null }) {
       )}
     </div>
   );
+}
+
+/** Readable numbers (Indian grouping), or null so callers can show a fallback. */
+function fmtNum(v: number | null | undefined) {
+  return v == null ? null : v.toLocaleString("en-IN", { maximumFractionDigits: 2 })
 }

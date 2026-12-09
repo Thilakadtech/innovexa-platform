@@ -24,7 +24,7 @@ export function OverlapExplanation({ x, onMerge, onLink }: { x: Explanation; onM
           <h4 className="mb-2 font-medium">Where they overlap</h4>
           <div className="space-y-1">
             {x.overlaps.map(o => (
-              <div key={o.aspect} className="grid grid-cols-[180px_1fr_auto] gap-3 border-b py-1">
+              <div key={o.aspect} className="grid gap-x-3 gap-y-0.5 border-b py-1 sm:grid-cols-[180px_1fr_auto]">
                 <span className="font-medium">{o.aspect}</span><span>{o.detail}</span>
                 <span className="text-xs text-muted-foreground">{o.idea_ids?.join(", ")}</span>
               </div>
@@ -34,7 +34,7 @@ export function OverlapExplanation({ x, onMerge, onLink }: { x: Explanation; onM
         <section>
           <h4 className="mb-2 font-medium">What each idea adds</h4>
           {x.differences.map(d => (
-            <div key={d.idea_id} className="grid grid-cols-[100px_1fr] gap-3 border-b py-1">
+            <div key={d.idea_id} className="grid gap-x-3 border-b py-1 sm:grid-cols-[100px_1fr]">
               <span className="font-medium">{d.idea_id}</span><span>{d.unique_contribution}</span>
             </div>
           ))}

@@ -5,7 +5,8 @@ import { useSearchParams } from "next/navigation"
 
 import { IdeaTable } from "@/components/idea-table"
 import { Alert, AlertDescription } from "@/components/ui/alert"
-import { Search } from "lucide-react"
+import { Search, X } from "lucide-react"
+import { Button } from "@/components/ui/button"
 
 import { PageHeader } from "@/components/page-header"
 import { Card } from "@/components/ui/card"
@@ -28,6 +29,7 @@ function ExploreIdeas() {
   const [dept, setDept] = useState("all")
   const [kind, setKind] = useState(params.get("type") ?? "all")
   const [error, setError] = useState("")
+  const [sort, setSort] = useState("new")
 
   useEffect(() => {
     apiFetch<Meta>("/api/meta").then(setMeta).catch(() => {})
@@ -43,7 +45,14 @@ function ExploreIdeas() {
     }, 250)
     return () => clearTimeout(t)
   }, [q, status, dept, kind])
-  const shown = useMemo(() => ideas, [ideas])
+  const shown = useMemo(() => {
+    const r = [...ideas]
+    if (sort === "score") r.sort((a, b) => (b.weighted_score ?? -1) - (a.weighted_score ?? -1))
+    if (sort === "updated") r.sort((a, b) => b.updated_at.localeCompare(a.updated_at))
+    return r
+  }, [ideas, sort])
+  const filtered = q.trim() !== "" || status !== "all" || dept !== "all" || kind !== "all"
+  const clear = () => { setQ(""); setStatus("all"); setDept("all"); setKind("all") }
 
   return (
     <div className="space-y-6">
@@ -54,7 +63,7 @@ function ExploreIdeas() {
           <Search className="text-muted-foreground absolute top-1/2 left-3 size-4 -translate-y-1/2" />
           <Input placeholder="Search ideas or people" aria-label="Search ideas" value={q} onChange={(e) => setQ(e.target.value)} className="pl-9" />
         </div>
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 lg:flex">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:flex">
           <Select value={status} onValueChange={setStatus}>
             <SelectTrigger className="w-full lg:w-44" aria-label="Status"><SelectValue /></SelectTrigger>
             <SelectContent>
@@ -77,10 +86,21 @@ function ExploreIdeas() {
               {meta?.departments.map((d) => <SelectItem key={d} value={d}>{d}</SelectItem>)}
             </SelectContent>
           </Select>
+          <Select value={sort} onValueChange={setSort}>
+            <SelectTrigger className="w-full lg:w-44" aria-label="Sort"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="new">Newest first</SelectItem>
+              <SelectItem value="score">Highest AI score</SelectItem>
+              <SelectItem value="updated">Recently updated</SelectItem>
+            </SelectContent>
+          </Select>
         </div>
-        <span className="text-muted-foreground text-sm lg:ml-auto">{shown.length} ideas</span>
+        <div className="flex items-center gap-2 lg:ml-auto">
+          <span className="text-muted-foreground text-sm tabular-nums">{shown.length} {shown.length === 1 ? "idea" : "ideas"}</span>
+          {filtered && <Button variant="ghost" size="sm" onClick={clear}><X /> Clear filters</Button>}
+        </div>
       </div>
-      <Card className="py-0"><IdeaTable ideas={shown} showSubmitter empty="No ideas match these filters." /></Card>
+      <Card className="py-0"><IdeaTable ideas={shown} showSubmitter empty={filtered ? "No ideas match these filters." : "No ideas shared yet."} /></Card>
     </div>
   )
 }

@@ -196,7 +196,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <span className="text-muted-foreground hidden min-w-0 truncate border-l pl-2 text-xs font-medium sm:block" title="Company workspace">
             {user.tenant_name}
           </span>
-          {can.submit(user) && (
+          {can.submit(user) && pathname !== "/submit" && (
             <Button asChild size="sm" className="ml-auto"><Link href="/submit"><Plus /> <span className="hidden sm:inline">Submit idea</span><span className="sm:hidden">New</span></Link></Button>
           )}
         </header>

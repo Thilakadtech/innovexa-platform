@@ -11,8 +11,7 @@ import { Card } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { apiFetch } from "@/lib/api"
-import { providerLabel } from "@/lib/format"
-import type { IdeaSummary, Meta } from "@/lib/types"
+import type { IdeaSummary } from "@/lib/types"
 
 const TABS: { key: string; label: string; filter: (i: IdeaSummary) => boolean }[] = [
   { key: "mine", label: "Needs my action", filter: (i) => !!i.my_action && i.my_action !== "revise" },
@@ -25,7 +24,6 @@ const TABS: { key: string; label: string; filter: (i: IdeaSummary) => boolean }[
 
 export default function ReviewQueue() {
   const [ideas, setIdeas] = useState<IdeaSummary[]>([])
-  const [meta, setMeta] = useState<Meta | null>(null)
   const [tab, setTab] = useState("mine")
   const [q, setQ] = useState("")
   const [error, setError] = useState("")
@@ -33,7 +31,6 @@ export default function ReviewQueue() {
   useEffect(() => {
     const load = () => apiFetch<IdeaSummary[]>("/api/ideas").then(setIdeas).catch((e) => setError(e.message))
     load()
-    apiFetch<Meta>("/api/meta").then(setMeta).catch(() => {})
     const t = setInterval(load, 5000)
     return () => clearInterval(t)
   }, [])
@@ -47,26 +44,17 @@ export default function ReviewQueue() {
   }, [ideas, tab, q])
 
   const count = (f: (i: IdeaSummary) => boolean) => ideas.filter(f).length
-  const engine = meta?.ai.providers.find((p) => p.name === meta.ai.resolved_provider)
+  const mineCount = count(TABS[0].filter)
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Review queue" sub={engine ? `AI: ${providerLabel(engine.name, meta?.ai.default_model ?? engine.default_model)}${meta ? ` · Policy v${meta.policy.version}` : ""}` : undefined} />
+      <PageHeader title="Review queue" sub={ideas.length ? (mineCount ? `${mineCount} ${mineCount === 1 ? "idea needs" : "ideas need"} your action.` : "You're all caught up.") : undefined} />
       {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {TABS.slice(0, 4).map((t, n) => (
-          <button key={t.key} type="button" onClick={() => setTab(t.key)} aria-pressed={tab === t.key}
-            className={`bg-card focus-visible:ring-ring cursor-pointer rounded-xl border p-4 text-left shadow-xs transition-colors focus-visible:ring-2 focus-visible:outline-none sm:p-5 ${tab === t.key ? "border-orange-300 bg-accent" : "hover:bg-muted/50"}`}>
-            <div className="text-muted-foreground text-sm">{t.label}</div>
-            <div className={`text-2xl font-semibold tabular-nums ${n === 0 && count(t.filter) ? "text-[#C2410C]" : ""}`}>{count(t.filter)}</div>
-          </button>
-        ))}
-      </div>
       <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
         <Tabs value={tab} onValueChange={setTab} className="min-w-0">
           <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
             <TabsList>
-              {TABS.map((t) => <TabsTrigger key={t.key} value={t.key}>{t.label} <span className="text-muted-foreground text-xs tabular-nums">{count(t.filter)}</span></TabsTrigger>)}
+              {TABS.map((t) => <TabsTrigger key={t.key} value={t.key}>{t.label} <span className={`rounded-full px-1.5 text-xs tabular-nums ${t.key === "mine" && count(t.filter) ? "bg-brand text-navy font-semibold" : "text-muted-foreground"}`}>{count(t.filter)}</span></TabsTrigger>)}
             </TabsList>
           </div>
         </Tabs>

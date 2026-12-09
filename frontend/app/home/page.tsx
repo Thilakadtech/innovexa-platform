@@ -16,8 +16,8 @@ import { Progress } from "@/components/ui/progress"
 import { Skeleton } from "@/components/ui/skeleton"
 import { apiFetch, hasRole } from "@/lib/api"
 import { deliveryApi, type Initiative } from "@/lib/delivery"
-import { STATUS_HELP } from "@/lib/format"
-import type { IdeaSummary } from "@/lib/types"
+import { STATUS_HELP, fmtDate } from "@/lib/format"
+import type { IdeaSummary, Meta } from "@/lib/types"
 
 interface SetupView {
   tenant: { name: string; status: string }
@@ -32,13 +32,13 @@ function greeting() {
   return h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening"
 }
 
-function IdeaRow({ i, action }: { i: IdeaSummary; action?: string | null }) {
+function IdeaRow({ i, action, by }: { i: IdeaSummary; action?: string | null; by?: boolean }) {
   return (
     <li>
       <Link href={`/ideas/${i.id}`} className="hover:bg-muted/60 focus-visible:ring-ring flex items-center gap-3 rounded-lg px-3 py-2.5 focus-visible:ring-2 focus-visible:outline-none">
         <div className="min-w-0 flex-1">
           <div className="truncate text-sm font-medium">{i.title}</div>
-          <div className="text-muted-foreground truncate text-xs">{i.id} · {i.department} · {STATUS_HELP[i.status]}</div>
+          <div className="text-muted-foreground truncate text-xs">{by ? `${i.submitter} · ${i.department} · ${fmtDate(i.created_at)}` : `${i.id} · ${i.department} · ${STATUS_HELP[i.status]}`}</div>
         </div>
         {action ? <span className="bg-accent text-navy rounded-full px-2.5 py-0.5 text-xs font-medium">{ACTION_LABEL[action] ?? action}</span>
           : <StatusBadge status={i.status} className="hidden sm:inline-flex" />}
@@ -64,6 +64,8 @@ export default function HomePage() {
   const [mine, setMine] = useState<IdeaSummary[] | null>(null)
   const [setup, setSetup] = useState<SetupView | null>(null)
   const [inits, setInits] = useState<Initiative[] | null>(null)
+  const [recent, setRecent] = useState<IdeaSummary[] | null>(null)
+  const [meta, setMeta] = useState<Meta | null>(null)
 
   const reviewer = hasRole(user, "REV", "SME", "DEP", "LDR")
   const admin = hasRole(user, "ADM")
@@ -74,6 +76,10 @@ export default function HomePage() {
     if (hasRole(user, "EMP")) apiFetch<IdeaSummary[]>("/api/ideas?mine=true").then(setMine).catch(() => setMine([]))
     if (reviewer) apiFetch<IdeaSummary[]>("/api/ideas").then(setIdeas).catch(() => setIdeas([]))
     if (admin) apiFetch<SetupView>("/api/tenant/setup").then(setSetup).catch(() => {})
+    if (hasRole(user, "EMP") && !reviewer) {
+      apiFetch<IdeaSummary[]>("/api/ideas").then((r) => setRecent(r.filter((i) => i.submitter_id !== user.id).slice(0, 5))).catch(() => setRecent([]))
+      apiFetch<Meta>("/api/meta").then(setMeta).catch(() => {})
+    }
     if (owner) deliveryApi.initiatives().then((r) => setInits(r.filter((x) => x.owner_id === user.id))).catch(() => setInits([]))
   }, [user, reviewer, admin, owner])
 
@@ -89,11 +95,7 @@ export default function HomePage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        title={`${greeting()}, ${first}`}
-        sub={user.tenant_name ?? undefined}
-        actions={hasRole(user, "EMP") && <Button asChild><Link href="/submit"><Plus /> Submit an idea</Link></Button>}
-      />
+      <PageHeader title={`${greeting()}, ${first}`} sub={user.tenant_name ?? undefined} />
 
       {admin && setup && pending && (
         <Card className="border-orange-200 bg-gradient-to-br from-[#FFF1E8] to-white">
@@ -114,9 +116,9 @@ export default function HomePage() {
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {reviewer && <StatTile icon={Inbox} tone="brand" label="Needs your action" value={ideas ? todo.length : "–"} href="/manager" />}
         {hasRole(user, "EMP") && <StatTile icon={Lightbulb} label="My ideas" value={mine ? mine.length : "–"} href="/employee" />}
-        {hasRole(user, "EMP") && <StatTile icon={Scale} label="In review" value={mine ? inReview : "–"} href="/employee" />}
-        {hasRole(user, "EMP") && <StatTile icon={Flag} tone="warning" label="Need your update" value={mine ? revise.length : "–"} href="/employee" />}
-        {hasRole(user, "EMP") && !reviewer && <StatTile icon={CheckCircle2} tone="teal" label="Approved" value={mine ? approved : "–"} href="/employee" />}
+        {hasRole(user, "EMP") && <StatTile icon={Scale} label="In review" value={mine ? inReview : "–"} href="/employee?group=review" />}
+        {hasRole(user, "EMP") && <StatTile icon={Flag} tone="warning" label="Need your update" value={mine ? revise.length : "–"} href="/employee?group=revise" />}
+        {hasRole(user, "EMP") && !reviewer && <StatTile icon={CheckCircle2} tone="teal" label="Approved" value={mine ? approved : "–"} href="/employee?group=approved" />}
         {owner && <StatTile icon={Target} tone="teal" label="My initiatives" value={inits ? inits.length : "–"} href="/delivery" />}
       </div>
 
@@ -155,6 +157,26 @@ export default function HomePage() {
                       <div className="text-muted-foreground text-xs">{x.milestones_summary.done}/{x.milestones_summary.total} milestones{x.milestones_summary.next && ` · next: ${x.milestones_summary.next.title}`}</div></div>
                     <ArrowRight className="text-muted-foreground size-4" /></Link></li>))}</ul>
               ) : <Empty icon={ClipboardList} text="No initiatives assigned to you." />}
+            </CardContent>
+          </Card>
+        )}
+        {recent && recent.length > 0 && (
+          <Card className="gap-2">
+            <CardHeader className="flex flex-row items-center justify-between"><CardTitle>New from colleagues</CardTitle>
+              <Button asChild variant="ghost" size="sm"><Link href="/ideas">Explore <ArrowRight /></Link></Button></CardHeader>
+            <CardContent className="px-3">
+              <ul>{recent.map((i) => <IdeaRow key={i.id} i={i} by />)}</ul>
+            </CardContent>
+          </Card>
+        )}
+        {meta && meta.strategic_priorities.length > 0 && hasRole(user, "EMP") && !reviewer && (
+          <Card className="gap-2">
+            <CardHeader className="flex flex-row items-center justify-between"><CardTitle>What the company is focusing on</CardTitle>
+              <Button asChild variant="ghost" size="sm"><Link href="/company">About <ArrowRight /></Link></Button></CardHeader>
+            <CardContent>
+              <p className="text-muted-foreground mb-3 text-sm">Ideas that help with these score higher on strategic fit.</p>
+              <ul className="flex flex-wrap gap-2">{meta.strategic_priorities.map((p) => (
+                <li key={p.id} title={p.detail ?? undefined} className="bg-secondary text-secondary-foreground rounded-full px-3 py-1 text-xs font-medium">{p.label}</li>))}</ul>
             </CardContent>
           </Card>
         )}

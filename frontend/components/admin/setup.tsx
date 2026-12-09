@@ -58,11 +58,11 @@ export function SetupCard() {
           </div>
           <div className="flex items-center gap-3">
             <Progress value={(done / checks.length) * 100} className="h-2 max-w-sm" />
-            <span className="text-muted-foreground text-sm tabular-nums">{done} of {checks.length}</span>
+            <span className="text-muted-foreground text-sm tabular-nums">{done} of {checks.length} steps done</span>
           </div>
-          <p className="text-muted-foreground text-sm">
-            {pending ? "Only admins can sign in until you launch." : tenant.activated_at ? `Live since ${fmtDate(tenant.activated_at)}.` : "Live."}
-          </p>
+          {(pending || tenant.activated_at) && <p className="text-muted-foreground text-sm">
+            {pending ? "Only admins can sign in until you launch." : `Live since ${fmtDate(tenant.activated_at!)}. Open steps can still be finished.`}
+          </p>}
         </CardContent>
       </Card>
 

@@ -125,15 +125,22 @@ function PolicySettings() {
 function AuditLog() {
   const [rows, setRows] = useState<HistoryEvent[]>([])
   const [error, setError] = useState("")
+  const [q, setQ] = useState("")
   useEffect(() => { apiFetch<HistoryEvent[]>("/api/audit?limit=200").then(setRows).catch((e) => setError(e.message)) }, [])
   if (error) return <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>
+  const ql = q.trim().toLowerCase()
+  const shown = ql ? rows.filter((r) => `${r.actor} ${r.kind} ${r.to_status ?? ""} ${r.idea_id ?? ""} ${r.note ?? ""}`.toLowerCase().includes(ql)) : rows
   return (
     <Card>
-      <CardHeader><CardTitle>Audit log</CardTitle><CardDescription>Latest 200 events.</CardDescription></CardHeader>
+      <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div><CardTitle>Audit log</CardTitle><CardDescription>Latest 200 events{ql ? ` · ${shown.length} match` : ""}.</CardDescription></div>
+        <Input placeholder="Filter by person, event or text" aria-label="Filter the audit log" value={q} onChange={(e) => setQ(e.target.value)} className="sm:w-72" />
+      </CardHeader>
       <CardContent>
-        <Table>
+        {!shown.length && <p className="text-muted-foreground py-8 text-center text-sm">{rows.length ? "No events match." : "No events yet."}</p>}
+        {shown.length > 0 && <Table>
           <TableHeader><TableRow><TableHead>When</TableHead><TableHead>Who</TableHead><TableHead>Event</TableHead><TableHead>Idea</TableHead><TableHead>Detail</TableHead></TableRow></TableHeader>
-          <TableBody>{rows.map((r) => (
+          <TableBody>{shown.map((r) => (
             <TableRow key={r.id}>
               <TableCell className="text-muted-foreground text-xs whitespace-nowrap">{fmtDate(r.created_at)}</TableCell>
               <TableCell className="text-xs">{r.actor}</TableCell>
@@ -142,7 +149,7 @@ function AuditLog() {
               <TableCell className="max-w-sm text-xs whitespace-normal">{r.note}</TableCell>
             </TableRow>
           ))}</TableBody>
-        </Table>
+        </Table>}
       </CardContent>
     </Card>
   )

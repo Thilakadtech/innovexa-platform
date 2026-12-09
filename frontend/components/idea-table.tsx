@@ -32,7 +32,7 @@ function Meta({ i, showAction }: { i: IdeaSummary; showAction?: boolean }) {
       {i.clarity === "vague" && <span className="text-warning">· needs detail</span>}
       {i.revision > 1 && <span>· v{i.revision}</span>}
       {i.route === "hold" && i.status !== "Submitted" && <span className="text-warning">· policy on hold</span>}
-      {showAction && i.my_action && <Badge className="h-5 px-2 text-[10px]">{ACTION_LABEL[i.my_action]}</Badge>}
+      {showAction && i.my_action && <Badge variant="outline" className="border-navy/30 text-navy h-5 px-2 text-[10px]">{ACTION_LABEL[i.my_action]}</Badge>}
     </div>
   )
 }
