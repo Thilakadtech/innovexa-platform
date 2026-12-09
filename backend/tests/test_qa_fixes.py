@@ -2,7 +2,6 @@
 import base64
 
 from tests.conftest import EMP
-from tests.test_assessment_engine import MGR, good_reply, submit
 from tests.test_manager_flow import RAVI, go, route
 from tests.test_manager_flow import submit as submit_mgr
 
@@ -33,32 +32,3 @@ def test_blank_ai_draft_falls_back_to_text_from_the_files(client, monkeypatch):
     dr = client.post("/api/ideas/draft", headers=EMP, json={"file_ids": [att["id"]]}).json()
     assert dr["ai"] is False and "empty draft" in dr["note"]
     assert dr["draft"]["title"] == "Shared test data generator"
-
-
-def test_loose_json_schema_reply_is_retried_with_the_schema_in_the_prompt(client, monkeypatch):
-    """Groq + Qwen accepted json_schema but replied with most required fields missing."""
-    import openai
-    monkeypatch.setenv("OPENAI_API_KEY", "fake")
-    monkeypatch.setenv("OPENAI_MODEL", "qwen/qwen3-32b")
-    sent = []
-
-    class FakeCompletions:
-        def create(self, **kw):
-            sent.append(kw["response_format"]["type"])
-            user = kw["messages"][1]["content"]
-            body = '{"assumptions": ["partial"]}' if kw["response_format"]["type"] == "json_schema" else good_reply("", user)
-            msg = type("M", (), {"content": body})
-            return type("R", (), {"choices": [type("C", (), {"message": msg})]})
-
-    class FakeClient:
-        def __init__(self, **kw):
-            self.chat = type("Chat", (), {"completions": FakeCompletions()})()
-    monkeypatch.setattr(openai, "OpenAI", FakeClient)
-    iid = submit(client, EMP, {"title": "Loose schema", "department": "Dev",
-                               "description": "Summarise flaky test reports into one weekly digest for each team.",
-                               "expected_impact": "x"})
-    client.post(f"/api/ideas/{iid}/evaluate", headers=MGR, json={"provider": "openai"})
-    ev = client.get(f"/api/ideas/{iid}", headers=MGR).json()["evaluation"]
-    assert ev["provider"] == "openai" and ev["fallback"] is False, ev.get("error")
-    assert sent[-2:] == ["json_schema", "json_object"]
-    assert ev["generation_settings"]["output"] == "json_object" and "json_schema_rejected" in ev["generation_settings"]

@@ -701,6 +701,7 @@ def _groq_like(monkeypatch, limit, sent, rate_limited=False):
     monkeypatch.setattr(openai, "OpenAI", FakeClient)
     monkeypatch.setenv("OPENAI_API_KEY", "fake")
     monkeypatch.setenv("OPENAI_MODEL", "qwen/qwen3.8-27b")
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://api.groq.com/openai/v1")
 
 
 def test_O_request_over_the_models_token_limit_is_shortened_and_succeeds(client, monkeypatch, techwave):
@@ -721,6 +722,10 @@ def test_O_request_over_the_models_token_limit_is_shortened_and_succeeds(client,
     doc_id = gs["shortened_sources"][0]["id"]
     assert doc_id in user and doc_id in permitted(user)  # the document keeps its id, so references stay valid
     assert gs["shortened_sources"][0]["shown"] > 2000  # calibrated to the provider's count: documents are not dropped
+    # Groq: json_schema is not enforced for open models, so json_object + the schema in the prompt; thinking off.
+    assert all(s.get("response_format", {}).get("type") != "json_schema" for s in sent)
+    assert "Return JSON matching this JSON Schema" in last["messages"][0]["content"]
+    assert last["reasoning_effort"] == "none" and gs["output"] == "json_object"
     # The learned limit sizes the next request correctly first time: no second rejection.
     n = len(sent)
     client.post(f"/api/ideas/{tw}/evaluate", headers=TW_REV, json={"provider": "openai"})
@@ -759,3 +764,25 @@ def test_O_fit_documents_keeps_short_texts_whole_and_ids():
     assert [t["id"] for t in trimmed] == ["IDEA-1.att-b", "EVIDENCE.att-c"]
     assert all(t["shown"] == 1000 for t in trimmed)
     assert idea["_documents"][1]["text"] == "y" * 5000  # the frozen context is not modified
+
+
+def test_O_failed_live_attempts_are_recorded_on_fallback(client, monkeypatch, techwave):
+    """Groq answered with 2 of 18 fields: the fallback keeps what was sent and why it failed."""
+    sent = []
+    _groq_like(monkeypatch, 100_000, sent)
+    import openai
+
+    class Partial:
+        def __init__(self, **kw):
+            def create(**kw):
+                sent.append(kw)
+                msg = type("M", (), {"content": json.dumps({"assumptions": ["x"], "idea_type": "internal_improvement"})})
+                return type("R", (), {"choices": [type("C", (), {"message": msg})]})
+            self.chat = type("Chat", (), {"completions": type("Co", (), {"create": staticmethod(create)})()})()
+    monkeypatch.setattr(openai, "OpenAI", Partial)
+    tw = submit(client, TW, WLP)
+    client.post(f"/api/ideas/{tw}/evaluate", headers=TW_REV, json={"provider": "openai"})
+    ev = client.get(f"/api/ideas/{tw}", headers=TW_REV).json()["evaluation"]
+    assert ev["fallback"] is True
+    tried = ev["generation_settings"]["live_attempts"]
+    assert len(tried) == 2 and all(t["output"] == "json_object" and t["estimated_input_tokens"] for t in tried)
