@@ -13,6 +13,8 @@ from dataclasses import dataclass, field
 from typing import Optional
 
 from ..config import AI_MAX_RETRIES, AI_TIMEOUT_SECONDS
+from pydantic import ValidationError
+
 from .prompt import fit_documents, system_prompt, user_prompt
 from .schema import AIReport, AssessmentV5
 
@@ -313,7 +315,23 @@ class OpenAICompatibleProvider(Provider):
                 raise
             settings.update(output=mode, temperature=extra.get("temperature", "provider default"),
                             seed=extra.get("seed"))
-            return parse_output(resp.choices[0].message.content, schema)
+            try:
+                return parse_output(resp.choices[0].message.content, schema)
+            except ValidationError as exc:
+                # Some servers accept json_schema but only loosely follow it (seen with Groq + Qwen: a reply
+                # missing most required fields). Try once more with the schema in the prompt instead.
+                if mode != "json_schema":
+                    raise
+                settings["json_schema_rejected"] = str(exc).splitlines()[0][:200]
+                _, sys2, extra2 = ladder[1]  # json_object with the schema in the prompt
+                messages = [{"role": "system", "content": sys2}, {"role": "user", "content": user}]
+                try:
+                    resp = client.chat.completions.create(model=model, messages=messages, **extra2)
+                except openai.APIStatusError as exc2:
+                    self._raise_if_limit(exc2, model)
+                    raise
+                settings.update(output="json_object", seed=extra2.get("seed"))
+                return parse_output(resp.choices[0].message.content, schema)
         raise ProviderError(f"The model rejected every request format: {last}")
 
     def _raise_if_limit(self, exc, model: str) -> None:

@@ -23,7 +23,12 @@ interface Draft {
 }
 interface DraftResult { draft: Draft; by: string; ai: boolean; note: string | null }
 
-const STORE = "innovexa:idea-draft"
+/** Drafts belong to one person in one company: on a shared browser nobody else's draft is restored. */
+function storeKey() {
+  const u = typeof window !== "undefined" ? getSession() : null
+  if (typeof window !== "undefined") localStorage.removeItem("innovexa:idea-draft") // legacy key shared by everyone
+  return `innovexa:idea-draft:${u?.tenant_name ?? "-"}:${u?.id ?? "anon"}`
+}
 
 /** Fill only what the person hasn't written yet: their own words always win. */
 function merge(v: IdeaFields, d: Draft): IdeaFields {
@@ -66,11 +71,11 @@ function Submit() {
     const text = params.get("text")
     if (text) return { ...EMPTY_IDEA, description: text }
     if (typeof window !== "undefined") {
-      try { const s = localStorage.getItem(STORE); if (s) return { ...EMPTY_IDEA, ...JSON.parse(s) } } catch { /* ignore */ }
+      try { const s = localStorage.getItem(storeKey()); if (s) return { ...EMPTY_IDEA, ...JSON.parse(s) } } catch { /* ignore */ }
     }
     return EMPTY_IDEA
   })
-  const [restored] = useState(() => !params.get("text") && typeof window !== "undefined" && !!localStorage.getItem(STORE))
+  const [restored] = useState(() => !params.get("text") && typeof window !== "undefined" && !!localStorage.getItem(storeKey()))
   const [programme, setProgramme] = useState<Programme | null>(null)
   useEffect(() => {
     apiFetch<ProgrammeList>("/api/programmes").then((r) => {
@@ -103,7 +108,7 @@ function Submit() {
   useEffect(() => {
     if (first.current) { first.current = false; return }
     const t = setTimeout(() => {
-      if (value.description.trim() || value.title.trim()) { localStorage.setItem(STORE, JSON.stringify(value)); setSavedAt(new Date()) }
+      if (value.description.trim() || value.title.trim()) { localStorage.setItem(storeKey(), JSON.stringify(value)); setSavedAt(new Date()) }
     }, 600)
     return () => clearTimeout(t)
   }, [value])
@@ -134,7 +139,7 @@ function Submit() {
       const d = await apiFetch<IdeaDetail>("/api/ideas", {
         method: "POST", body: JSON.stringify({ ...ideaPayload(value), attachment_ids: files.map((f) => f.id) }),
       })
-      localStorage.removeItem(STORE)
+      localStorage.removeItem(storeKey())
       router.push(`/ideas/${d.idea.id}?new=1`)
     } catch (e) {
       setError((e as Error).message)
@@ -142,7 +147,7 @@ function Submit() {
     }
   }
 
-  const clear = () => { localStorage.removeItem(STORE); setValue(EMPTY_IDEA); setFilled(null); setSavedAt(null); setFormKey((k) => k + 1) }
+  const clear = () => { localStorage.removeItem(storeKey()); setValue(EMPTY_IDEA); setFilled(null); setSavedAt(null); setFormKey((k) => k + 1) }
   const checks = readiness(value, programme)
   const score = checks.filter((c) => c.done).length
 
@@ -280,12 +285,12 @@ function Submit() {
             <Button variant="ghost" onClick={() => setLeaving(false)}>Keep editing</Button>
             <div className="flex flex-col-reverse gap-2 sm:flex-row">
               <Button variant="outline" className="text-destructive" onClick={() => {
-                localStorage.removeItem(STORE)
+                localStorage.removeItem(storeKey())
                 files.forEach((f) => apiFetch(`/api/files/${f.id}`, { method: "DELETE" }).catch(() => {}))
                 router.push(back)
               }}>Discard draft</Button>
               <Button onClick={() => {
-                if (value.description.trim() || value.title.trim()) localStorage.setItem(STORE, JSON.stringify(value))
+                if (value.description.trim() || value.title.trim()) localStorage.setItem(storeKey(), JSON.stringify(value))
                 router.push(back)
               }}>Save draft and leave</Button>
             </div>

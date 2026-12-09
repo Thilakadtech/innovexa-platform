@@ -13,7 +13,7 @@ import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Separator } from "@/components/ui/separator"
 import { apiFetch } from "@/lib/api"
-import { CATEGORY_LABELS, CONFIDENCE_STYLES, CRITERION_LABELS, CRITERION_WEIGHTS, IDEA_TYPE_LABELS, PRIORITY_LABELS, fmtDate, ideaTypeStyle, providerLabel, ratingTone, scoreTone } from "@/lib/format"
+import { CATEGORY_LABELS, CONFIDENCE_STYLES, CRITERION_LABELS, CRITERION_WEIGHTS, IDEA_TYPE_LABELS, PRIORITY_LABELS, fmtDate, ideaTypeStyle, providerLabel, ratingTone, registerProviderLabels, scoreTone } from "@/lib/format"
 import type { Evidence, Evaluation, Meta, ValidationRecord } from "@/lib/types"
 import { AlignmentSection, CoachComparison, CompareRuns, ProblemSection, QualityChecks, UnderstandingSection } from "./assessment-sections"
 import { cn } from "@/lib/utils"
@@ -52,8 +52,8 @@ export function AIReportCard({ evaluation, evaluations, ideaId, canRerun, canAcc
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [labels, setLabels] = useState<Record<string, string>>(PRIORITY_LABELS)
   useEffect(() => {
-    apiFetch<Meta>("/api/meta").then((m) => setLabels({ ...PRIORITY_LABELS,
-      ...Object.fromEntries((m.strategic_priorities ?? []).map((p) => [p.id, p.label])) })).catch(() => {})
+    apiFetch<Meta>("/api/meta").then((m) => { registerProviderLabels(m.ai?.providers); setLabels({ ...PRIORITY_LABELS,
+      ...Object.fromEntries((m.strategic_priorities ?? []).map((p) => [p.id, p.label])) }) }).catch(() => {})
   }, [])
   const [rubrics, setRubrics] = useState<Record<string, Record<string, { label: string; weight: number; anchors?: string[] }>>>({})
   useEffect(() => {
@@ -81,7 +81,7 @@ export function AIReportCard({ evaluation, evaluations, ideaId, canRerun, canAcc
       <CardContent className="space-y-6">
         {!ev && <p className="text-muted-foreground text-sm">No AI assessment yet. Use “Re-evaluate” to run one.</p>}
         {ev?.status === "pending" && (
-          <div className="text-muted-foreground flex items-center gap-2 text-sm"><Loader2 className="size-4 animate-spin" /> Evaluating with {ev.requested_provider}…</div>
+          <div className="text-muted-foreground flex items-center gap-2 text-sm"><Loader2 className="size-4 animate-spin" /> Evaluating with {providerLabel(ev.requested_provider, null)}…</div>
         )}
         {ev?.status === "failed" && (
           <Alert variant="destructive"><AlertTitle>AI unavailable</AlertTitle>
@@ -310,7 +310,7 @@ function RerunControl({ ideaId, onDone }: { ideaId: string; onDone: () => void }
             <Select value={provider} onValueChange={(v) => { setProvider(v); setModel("") }}>
               <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
               <SelectContent>
-                <SelectItem value="default">Default ({meta?.ai.resolved_provider ?? "…"})</SelectItem>
+                <SelectItem value="default">Default ({meta ? (meta.ai.providers.find((x) => x.name === meta.ai.resolved_provider)?.label ?? meta.ai.resolved_provider) : "…"})</SelectItem>
                 {meta?.ai.providers.map((x) => (
                   <SelectItem key={x.name} value={x.name} disabled={!x.configured}>
                     {x.label}{!x.configured && ` (set ${x.key_env})`}

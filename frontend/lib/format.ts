@@ -144,9 +144,16 @@ export function inr(n: number | null | undefined) {
   return n == null ? "–" : "INR " + Math.round(n).toLocaleString("en-IN")
 }
 
+// Labels of company/platform AI model entries (ids like "m-1a2b3c4d"), filled from /api/meta.
+const MODEL_LABELS: Record<string, string> = {}
+export function registerProviderLabels(providers: { name: string; label: string }[] | undefined) {
+  for (const p of providers ?? []) MODEL_LABELS[p.name] = p.label
+}
+
 export function providerLabel(provider: string | null, model: string | null) {
   if (!provider) return "Unknown engine"
   if (provider === "offline") return "Offline rubric (no AI)"
-  const names: Record<string, string> = { gemini: "Gemini", anthropic: "Claude", openai: "OpenAI-compatible" }
+  if (provider === "auto") return "the default model"
+  const names: Record<string, string> = { gemini: "Gemini", anthropic: "Claude", openai: "OpenAI-compatible", ...MODEL_LABELS }
   return `${names[provider] ?? provider}${model ? ` · ${model}` : ""}`
 }
