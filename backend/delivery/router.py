@@ -27,6 +27,7 @@ from .models import (
 
 router = APIRouter(tags=["delivery"])
 SIMULATION_LABEL = "Simulated demo data: all people, figures and evidence are fictional."
+VERIFY_OVERDUE_DAYS = int(os.getenv("VERIFY_OVERDUE_DAYS", "14"))  # provisional, not an approved company rule
 
 
 def today() -> date:
@@ -320,6 +321,65 @@ def verify(measurement_id: int, body: VerifyIn, user: Actor = Depends(current_us
     return _view(session, user, i, detail=True)
 
 
+@router.post("/metrics/{metric_id}/approve-target")
+def approve_target(metric_id: int, user: Actor = Depends(current_user), session: Session = Depends(get_session)):
+    """Targets stay provisional until a department head or leadership approver (not the owner) approves them."""
+    from app.models import Role
+    metric = _get(session, ImpactMetric, metric_id)
+    i = _initiative(session, user, metric.initiative_id)
+    if not user.has(Role.DEP, Role.LDR):
+        raise HTTPException(403, "Only a department head or leadership can approve a target")
+    if user.id == i.owner_id:
+        raise HTTPException(403, "The implementation owner cannot approve their own target")
+    if metric.target_approved_by:
+        raise HTTPException(409, "This target is already approved")
+    metric.target_approved_by, metric.target_approved_at = user.name, utcnow()
+    session.add(metric)
+    ideas.log(session, _ids(i), "verification", user,
+              f"Target approved for '{metric.name}': {metric.planned:g} {metric.unit} ({metric.target_period or 'period not set'}).")
+    session.commit()
+    return _view(session, user, i, detail=True)
+
+
+@router.get("/data-quality")
+def data_quality(user: Actor = Depends(current_user), session: Session = Depends(get_session)):
+    """Administration / data quality view (analytics spec section 4): gaps that make numbers unreliable.
+    Overdue thresholds are provisional until the company approves its own."""
+    from app.models import Role
+    if not user.has(Role.ADM, Role.LDR, Role.DEP):
+        raise HTTPException(403, "Only administrators, department heads or leadership can view data quality")
+    t = today()
+    hidden = hidden_idea_ids(session, user)
+    tracked = _tracked_ids(session)
+    approved = [x for x in session.exec(select(Idea)).all()
+                if x.id not in hidden and x.status in Status.POST_APPROVAL]
+    inits = [i for i in session.exec(select(Initiative)).all() if _visible(session, user, i, hidden)]
+    issues = []
+    for x in approved:
+        if x.id not in tracked:
+            issues.append({"kind": "missing_owner", "ref": x.id, "detail": f"{x.title}: approved but no owner or initiative"})
+    for i in inits:
+        for m in i.metrics:
+            if m.baseline is None:
+                issues.append({"kind": "missing_baseline", "ref": f"initiative {i.id}",
+                               "detail": f"{m.name}: no baseline ({m.baseline_unavailable_reason or 'no reason given'})"})
+            if not m.target_approved_by:
+                issues.append({"kind": "provisional_target", "ref": f"initiative {i.id}",
+                               "detail": f"{m.name}: target {m.planned:g} {m.unit} is provisional (not approved)"})
+            for ms in m.measurements:
+                if ms.verification == Verification.unverified and (t - ms.on).days > VERIFY_OVERDUE_DAYS:
+                    issues.append({"kind": "overdue_verification", "ref": f"initiative {i.id}",
+                                   "detail": f"{m.name} ({ms.period}): waiting {(t - ms.on).days} days for verification"})
+        for ml in i.milestones:
+            if ml.status != MilestoneStatus.done and ml.due_date and ml.due_date < t:
+                issues.append({"kind": "overdue_milestone", "ref": f"initiative {i.id}",
+                               "detail": f"{ml.title}: due {ml.due_date.isoformat()}"})
+    counts = Counter(x["kind"] for x in issues)
+    return {"as_of": t.isoformat(), "issues": issues, "counts": dict(counts),
+            "thresholds": {"overdue_verification_days": VERIFY_OVERDUE_DAYS,
+                           "status": "provisional (not yet approved by the company)"}}
+
+
 @router.get("/dashboard")
 def dashboard(user: Actor = Depends(current_user), session: Session = Depends(get_session)):
     """Portfolio dashboard (PRD FR-19, section 7): permitted data only, verified and unverified kept apart."""
@@ -362,9 +422,27 @@ def dashboard(user: Actor = Depends(current_user), session: Session = Depends(ge
     group = lambda d: [{"metric": k[0], "unit": k[1], "period": k[2], "improvement": round(v, 2)}  # noqa: E731
                        for k, v in sorted(d.items())]
     health = Counter(v["health"] for v in views)
+    from app.models import Tenant
+    tenant = session.get(Tenant, user.tenant_id)
+    owned = sum(1 for x in cohort if x.id in tracked)
     return {
         "as_of": t.isoformat(),
-        "simulation_label": SIMULATION_LABEL,
+        "simulation_label": SIMULATION_LABEL if tenant and tenant.is_demo else None,
+        "meta": {"tenant": tenant.name if tenant else None, "generated_at": utcnow().isoformat(),
+                 "data": "simulated" if tenant and tenant.is_demo else "live",
+                 "scope": "Ideas you are permitted to see; restricted ideas are left out of every count."},
+        "kpi_basis": {
+            "pipeline": "Distinct permitted ideas by current status (a snapshot, not volume over time; revisions are not new ideas).",
+            "decision_turnaround": f"Median days from submission to the first approve, reject or park decision; "
+                                   f"{len(days)} decided ideas (pending and revised ideas are not counted as decided).",
+            "approval_rate": f"Cohort: ideas with a first decision so far. {approved} approved / "
+                             f"({approved} approved + {rejected} rejected); parked shown separately.",
+            "implementation_rate": f"Cohort: approved ideas so far. {len(impl)} implemented, verified or closed / "
+                                   f"{len(cohort)} approved (work in progress stays in the denominator).",
+            "owner_coverage": f"{owned} with an owner / {len(cohort)} approved ideas.",
+            "verified_impact": "Sum of verified improvements per metric, unit and period. Unlike units are never added; "
+                               "unverified values are shown separately.",
+        },
         "pipeline": {s: pipeline.get(s, 0) for s in Status.ALL},
         "kpis": {
             "ideas": len(ideas_all),

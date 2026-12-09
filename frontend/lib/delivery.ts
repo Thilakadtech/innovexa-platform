@@ -19,6 +19,7 @@ export interface Metric {
   planned_improvement: number | null; actual: number | null; actual_verification: Verification | null;
   realisation_pct: number | null; verified_actual: number | null; verified_improvement: number | null;
   verified_attainment_pct: number | null; measurements: Measurement[];
+  attainment_note?: string | null; target_status?: "approved" | "provisional"; target_approved_by?: string | null;
 }
 export interface Roi { label: string; annual_benefit: number; net_first_year: number; roi_pct: number | null; payback_months: number | null }
 export interface Milestone { id: number; title: string; owner: string; due_date: string; status: MilestoneStatus; completed_on: string | null; overdue: boolean }
@@ -40,7 +41,9 @@ export interface InitiativeDetail extends Initiative {
 export interface ImpactRow { metric: string; unit: string; period: string; improvement: number }
 export interface Dashboard {
   as_of: string;
-  simulation_label: string;
+  simulation_label: string | null;
+  meta?: { tenant: string | null; generated_at: string; data: "simulated" | "live"; scope: string };
+  kpi_basis?: Record<"pipeline" | "decision_turnaround" | "approval_rate" | "implementation_rate" | "owner_coverage" | "verified_impact", string>;
   pipeline: Record<string, number>;
   kpis: {
     ideas: number; pending_reviews: number; decision_turnaround_days_median: number | null; decisions_count: number;
@@ -97,7 +100,16 @@ export const deliveryApi = {
     call(`/metrics/${metricId}/measurements`, body("POST", d)),
   verify: (measurementId: number, accept: boolean, note: string) =>
     call<InitiativeDetail>(`/measurements/${measurementId}/verify`, body("POST", { accept, note })),
+  approveTarget: (metricId: number) => call<InitiativeDetail>(`/metrics/${metricId}/approve-target`, body("POST", {})),
+  dataQuality: () => call<DataQuality>("/data-quality"),
 };
+
+export interface DataQuality {
+  as_of: string;
+  issues: { kind: string; ref: string; detail: string }[];
+  counts: Record<string, number>;
+  thresholds: { overdue_verification_days: number; status: string };
+}
 
 // ---------- formatting ----------
 export const inr = (n: number | null | undefined) => (n == null ? "–" : "INR " + Math.round(n).toLocaleString("en-IN"));

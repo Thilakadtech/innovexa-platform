@@ -184,6 +184,9 @@ class ImpactMetricBase(SQLModel):
 
 class ImpactMetric(ImpactMetricBase, table=True):
     tenant_id: Optional[str] = Field(default=None, index=True, nullable=False)  # owning tenant (company)
+    # A target is provisional until an approver (department head or leadership, not the owner) approves it.
+    target_approved_by: Optional[str] = None
+    target_approved_at: Optional[datetime] = None
     id: Optional[int] = Field(default=None, primary_key=True)
     initiative_id: int = Field(foreign_key="initiative.id", ondelete="CASCADE")
     initiative: Optional[Initiative] = Relationship(back_populates="metrics")

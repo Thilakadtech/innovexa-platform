@@ -11,8 +11,42 @@ import { RealisationChart } from "@/components/delivery/charts";
 import { HEALTH, HealthBadge } from "@/components/delivery/health-badge";
 import { KickoffDialog } from "@/components/delivery/kickoff-dialog";
 import { StatusBadge } from "@/components/status-badge";
-import { deliveryApi, fmtDate, inr, pct, type ApprovedIdea, type Dashboard, type Health, type ImpactRow } from "@/lib/delivery";
+import { getSession, hasRole } from "@/lib/api";
+import { deliveryApi, fmtDate, inr, pct, type ApprovedIdea, type Dashboard, type DataQuality, type Health, type ImpactRow } from "@/lib/delivery";
 import type { IdeaStatus } from "@/lib/types";
+
+const DQ_LABELS: Record<string, string> = {
+  missing_owner: "Approved without an owner", missing_baseline: "Missing baseline", provisional_target: "Provisional target",
+  overdue_verification: "Overdue verification", overdue_milestone: "Overdue milestone",
+};
+
+/** Administration / data quality: gaps that make the numbers unreliable (analytics spec section 4). */
+function DataQualityCard() {
+  const [dq, setDq] = useState<DataQuality | null>(null);
+  useEffect(() => { deliveryApi.dataQuality().then(setDq).catch(() => setDq(null)); }, []);
+  if (!dq) return null;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Data quality</CardTitle>
+        <CardDescription>
+          {dq.issues.length ? `${dq.issues.length} items make these numbers less reliable.` : "No gaps found."} Verification is
+          flagged as overdue after {dq.thresholds.overdue_verification_days} days ({dq.thresholds.status}).
+        </CardDescription>
+      </CardHeader>
+      {dq.issues.length > 0 && (
+        <CardContent className="space-y-3">
+          <div className="flex flex-wrap gap-2">
+            {Object.entries(dq.counts).map(([kind, n]) => <Badge key={kind} variant="outline">{DQ_LABELS[kind] ?? kind}: {n}</Badge>)}
+          </div>
+          <ul className="text-muted-foreground max-h-48 list-disc space-y-0.5 overflow-auto pl-5 text-xs">
+            {dq.issues.map((x, n) => <li key={n}><span className="text-foreground">{DQ_LABELS[x.kind] ?? x.kind}</span> · {x.ref} · {x.detail}</li>)}
+          </ul>
+        </CardContent>
+      )}
+    </Card>
+  );
+}
 
 export default function PortfolioPage() {
   const router = useRouter();
@@ -41,14 +75,18 @@ export default function PortfolioPage() {
         <h1 className="text-2xl font-semibold">Portfolio &amp; impact</h1>
         <p className="text-sm text-muted-foreground">Pipeline, decisions, delivery and verified results for the ideas you are permitted to see. As of {fmtDate(data.as_of)}.</p>
       </div>
-      <Alert className="border-sky-200 bg-sky-50 py-2"><AlertDescription className="text-xs">{data.simulation_label} Hours saved are capacity released, not cash.</AlertDescription></Alert>
+      <Alert className="border-sky-200 bg-sky-50 py-2"><AlertDescription className="text-xs">
+        {data.simulation_label ?? "Live data."} Hours saved are capacity released, not cash.
+        {data.meta && <> {data.meta.tenant} · refreshed {new Date(data.meta.generated_at).toLocaleString()} · {data.meta.scope}</>}
+      </AlertDescription></Alert>
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Stat label="Decision turnaround (median)" value={k.decision_turnaround_days_median == null ? "–" : `${k.decision_turnaround_days_median} days`} note={`submission to first decision, ${k.decisions_count} decisions`} />
-        <Stat label="Approval rate" value={pct(k.approval_rate_pct)} note={`approved ÷ (approved + rejected); ${k.parked} parked`} />
-        <Stat label="Implementation rate" value={pct(k.implementation_rate_pct)} note="implemented, verified or closed ÷ approved" />
-        <Stat label="Owner coverage" value={pct(k.owner_coverage_pct)} note={k.approved_without_owner.length ? `needs owner: ${k.approved_without_owner.join(", ")}` : "every approved idea has an owner"} />
+        <Stat label="Decision turnaround (median)" value={k.decision_turnaround_days_median == null ? "–" : `${k.decision_turnaround_days_median} days`} note={data.kpi_basis?.decision_turnaround ?? `submission to first decision, ${k.decisions_count} decisions`} />
+        <Stat label="Approval rate" value={pct(k.approval_rate_pct)} note={data.kpi_basis?.approval_rate ?? `approved ÷ (approved + rejected); ${k.parked} parked`} />
+        <Stat label="Implementation rate" value={pct(k.implementation_rate_pct)} note={data.kpi_basis?.implementation_rate ?? "implemented, verified or closed ÷ approved"} />
+        <Stat label="Owner coverage" value={pct(k.owner_coverage_pct)} note={(data.kpi_basis?.owner_coverage ? data.kpi_basis.owner_coverage + " " : "") + (k.approved_without_owner.length ? `Needs owner: ${k.approved_without_owner.join(", ")}` : "Every approved idea has an owner.")} />
       </div>
+      {hasRole(getSession(), "ADM", "LDR", "DEP") && <DataQualityCard />}
 
       <Card>
         <CardHeader><CardTitle>Pipeline by status</CardTitle><CardDescription>{k.ideas} ideas · {k.pending_reviews} department reviews pending</CardDescription></CardHeader>

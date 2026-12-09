@@ -29,6 +29,19 @@ def attainment(metric: ImpactMetric, value: Optional[float]) -> Optional[float]:
     return round(real / plan * 100, 1)
 
 
+def attainment_note(metric: ImpactMetric, value: Optional[float]) -> Optional[str]:
+    """Why attainment cannot be calculated (spec 7.2: say why instead of inventing a percentage)."""
+    if metric.baseline is None:
+        return "Not calculable: no baseline" + (f" ({metric.baseline_unavailable_reason})"
+                                                 if metric.baseline_unavailable_reason else "")
+    plan = planned_improvement(metric)
+    if plan is None or plan <= 0:
+        return "Not calculable: the target is not an improvement on the baseline"
+    if value is None:
+        return "No actual reported yet"
+    return None
+
+
 def latest(metric: ImpactMetric, verified_only: bool = False) -> Optional[Measurement]:
     ms = [m for m in metric.measurements if m.verification != Verification.returned
           and (not verified_only or m.verification == Verification.verified)]
@@ -114,6 +127,9 @@ def metric_view(metric: ImpactMetric) -> dict:
         "actual": cur.value if cur else None,
         "actual_verification": cur.verification if cur else None,
         "realisation_pct": attainment(metric, cur.value if cur else None),
+        "attainment_note": attainment_note(metric, cur.value if cur else None),
+        "target_status": "approved" if metric.target_approved_by else "provisional",
+        "target_approved_by": metric.target_approved_by,
         "verified_actual": ver.value if ver else None,
         "verified_improvement": improvement(metric, ver.value) if ver else None,
         "verified_attainment_pct": attainment(metric, ver.value) if ver else None,

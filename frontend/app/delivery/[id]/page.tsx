@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { CheckCircle2, Lock, Play, ShieldCheck, Undo2 } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
+import { getSession, hasRole } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -43,6 +44,8 @@ export default function InitiativePage() {
     return () => { alive = false; };
   }, [id, version]);
 
+  const me = getSession();
+  const canApproveTarget = hasRole(me, "DEP", "LDR") && me?.id !== i?.owner_id;
   const act = async (p: Promise<unknown>, form?: HTMLFormElement) => {
     setError(null);
     try { await p; form?.reset(); setVersion((v) => v + 1); } catch (err) { setError((err as Error).message); }
@@ -152,11 +155,16 @@ export default function InitiativePage() {
                 <div><span className="font-medium">{m.name}</span> <span className="text-xs text-muted-foreground">({m.unit}, {m.direction === "decrease" ? "lower is better" : "higher is better"}{m.recurring ? ", recurring" : ", one-time"})</span></div>
                 <dl className="grid grid-cols-[130px_1fr] gap-y-0.5 text-xs">
                   <dt className="text-muted-foreground">Baseline</dt><dd>{m.baseline ?? <span className="text-amber-700">unavailable: {m.baseline_unavailable_reason}</span>} {m.baseline_period && `· ${m.baseline_period}`} {m.evidence_ref && `· ${m.evidence_ref}`}</dd>
-                  <dt className="text-muted-foreground">Agreed target</dt><dd>{m.planned} {m.target_period && `· ${m.target_period}`} · {m.planned_source}</dd>
+                  <dt className="text-muted-foreground">Target</dt><dd>{m.planned} {m.target_period && `· ${m.target_period}`} · {m.planned_source}{" "}
+                    {m.target_status === "approved"
+                      ? <Badge variant="outline" className="border-emerald-200 bg-emerald-50 px-1.5 py-0 text-[10px] text-emerald-800">approved by {m.target_approved_by}</Badge>
+                      : <><Badge variant="outline" className="border-amber-200 bg-amber-50 px-1.5 py-0 text-[10px] text-amber-800">provisional</Badge>
+                        {canApproveTarget && <button type="button" className="text-primary ml-2 text-[11px] underline" onClick={() => act(deliveryApi.approveTarget(m.id))}>Approve target</button>}</>}</dd>
                   {m.contributor_estimate && <><dt className="text-muted-foreground">Contributor estimate</dt><dd className="italic">{m.contributor_estimate}</dd></>}
                   {m.ai_projection && <><dt className="text-muted-foreground">AI projection</dt><dd className="italic">{m.ai_projection}</dd></>}
                   {m.assumptions && <><dt className="text-muted-foreground">Assumptions</dt><dd>{m.assumptions}</dd></>}
                   <dt className="text-muted-foreground">Verified</dt><dd className="font-medium">{m.verified_actual ?? "–"} {m.verified_attainment_pct != null && `· ${pct(m.verified_attainment_pct)} of target improvement`}</dd>
+                  {m.attainment_note && <><dt className="text-muted-foreground">Attainment</dt><dd className="text-muted-foreground">{m.attainment_note}</dd></>}
                 </dl>
                 <Progress value={Math.max(0, Math.min(100, m.verified_attainment_pct ?? 0))} className="h-2" />
                 <div className="space-y-1.5">
