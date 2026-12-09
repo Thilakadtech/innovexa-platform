@@ -22,7 +22,7 @@ from .models import (Decision, Evaluation, HistoryEvent, Idea, IdeaRevision, Rev
                      User, utcnow)
 from .tenancy import bind_tenant
 from .company import active_profile, as_dict
-from .config import AI_ACTOR
+from .config import AI_ACTOR, DEMO_TENANT_ID
 from .policy import active_policy, compute_route
 
 E, R, S_, D, L, O, A = Role.EMP, Role.REV, Role.SME, Role.DEP, Role.LDR, Role.OWN, Role.ADM
@@ -124,7 +124,6 @@ def seed_users(session: Session) -> None:
 
 
 # The demo tenant: a fictional company, clearly labelled, holding all sample data.
-DEMO_TENANT_ID = "t-corvanta"
 DEMO_TENANT_NAME = "Corvanta Technologies (fictional demo)"
 
 

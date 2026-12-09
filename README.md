@@ -89,3 +89,16 @@ Every business table has `tenant_id`; isolation is enforced on the server for ev
 - Existing databases are upgraded by migration `0002_tenancy`: all existing rows go to the demo tenant `t-corvanta` (fictional Corvanta data). A backup is written first.
 - A new (non-demo) tenant starts with an empty company profile and an approval policy marked UNCONFIRMED; nothing about a real company is invented.
 - Idea ids (IDEA-###) stay unique across all tenants.
+
+## Sign-in (pilot authentication)
+
+- Real users sign in with email + password. Sessions are server-side; the browser holds only an HttpOnly cookie. Passwords are hashed with scrypt (standard library, no extra dependency).
+- `DEMO_MODE=true` additionally shows the demo identity picker, but only for demo tenants and only for identities without a password. Set `DEMO_MODE=false` for a pilot with real people.
+- Settings: `SESSION_HOURS` (12), `COOKIE_SECURE` (set `true` behind HTTPS), `LOGIN_MAX_FAILURES` (5), `LOGIN_LOCK_MINUTES` (15), `PASSWORD_MIN_LENGTH` (12).
+- Until the onboarding screens exist, set up a pilot company from the backend folder:
+  ```
+  python -m app.cli create-tenant --id t-yourco --name "Your company"
+  python -m app.cli create-user --tenant t-yourco --id u-admin --name "Admin Name" --email admin@yourco.example --department "IT Admin" --roles ADM
+  python -m app.cli set-password --email admin@yourco.example
+  ```
+- This is pilot-grade sign-in, not SSO. There is no self-service password reset or MFA yet.

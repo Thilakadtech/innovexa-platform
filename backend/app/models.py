@@ -60,6 +60,17 @@ class Tenant(SQLModel, table=True):
     created_at: datetime = Field(default_factory=utcnow)
 
 
+class AuthSession(SQLModel, table=True):
+    """Server-side sign-in session. Only the SHA-256 of the cookie token is stored."""
+    token_hash: str = Field(primary_key=True)
+    user_id: str = Field(index=True)
+    created_at: datetime = Field(default_factory=utcnow)
+    expires_at: datetime
+    revoked_at: Optional[datetime] = None
+    ip: Optional[str] = None
+    user_agent: Optional[str] = None
+
+
 class User(SQLModel, table=True):
     """Seeded fictional identity. Roles are resolved server-side from here, never from the client."""
     tenant_id: Optional[str] = Field(default=None, index=True, nullable=False)  # owning tenant (company)
@@ -69,6 +80,10 @@ class User(SQLModel, table=True):
     title: str = ""
     roles: list = Field(default_factory=list, sa_column=Column(JSON))
     sme_area: Optional[str] = None  # security | financial | technical | operational
+    # Pilot sign-in (D-02). Demo identities have no email/password and can only be used in DEMO_MODE.
+    email: Optional[str] = Field(default=None, unique=True, index=True)  # stored lower-case
+    password_hash: Optional[str] = None
+    is_active: bool = True
 
 
 class Idea(SQLModel, table=True):

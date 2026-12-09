@@ -6,8 +6,11 @@ import { Lightbulb } from "lucide-react"
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { API_URL, apiFetch, homeFor, setSession } from "@/lib/api"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { API_URL, apiFetch, homeFor, setSession, type SessionUser } from "@/lib/api"
 import { ROLE_LABELS } from "@/lib/format"
 import type { RoleCode, User } from "@/lib/types"
 
@@ -25,10 +28,38 @@ export default function LoginPage() {
   const router = useRouter()
   const [users, setUsers] = useState<User[] | null>(null)
   const [error, setError] = useState("")
+  const [demoMode, setDemoMode] = useState<boolean | null>(null)
+  const [email, setEmail] = useState("")
+  const [password, setPassword] = useState("")
+  const [loginError, setLoginError] = useState("")
+  const [busy, setBusy] = useState(false)
 
   useEffect(() => {
-    apiFetch<User[]>("/api/users").then(setUsers).catch((e) => setError(e.message))
+    apiFetch<{ demo_mode: boolean }>("/api/auth/config")
+      .then((c) => {
+        setDemoMode(c.demo_mode)
+        if (c.demo_mode) apiFetch<User[]>("/api/users").then(setUsers).catch((e) => setError(e.message))
+      })
+      .catch((e) => setError(e.message))
   }, [])
+
+  const signIn = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setBusy(true)
+    setLoginError("")
+    try {
+      const u = await apiFetch<User>("/api/auth/login", { method: "POST", body: JSON.stringify({ email, password }) })
+      const s: SessionUser = { id: u.id, name: u.name, department: u.department, roles: u.roles, title: u.title,
+        tenant_name: u.tenant_name, password_login: true }
+      setSession(s)
+      router.push(homeFor(s))
+    } catch (err) {
+      setLoginError(err instanceof Error ? err.message : "Sign-in failed")
+    } finally {
+      setBusy(false)
+      setPassword("")
+    }
+  }
 
   const go = (u: User) => {
     const s = { id: u.id, name: u.name, department: u.department, roles: u.roles, title: u.title, tenant_name: u.tenant_name }
@@ -48,21 +79,46 @@ export default function LoginPage() {
             <p className="text-muted-foreground text-sm">AI recommends. People decide. Teams implement. The organisation measures value.</p>
           </div>
         </div>
-        <Card>
+        {error && (
+          <Alert variant="destructive" className="mb-4">
+            <AlertTitle>Cannot reach the backend</AlertTitle>
+            <AlertDescription>{error}. Is it running at {API_URL}?</AlertDescription>
+          </Alert>
+        )}
+        <Card className="mx-auto mb-6 max-w-md">
           <CardHeader>
-            <CardTitle>Sign in as a demo user</CardTitle>
+            <CardTitle>Sign in</CardTitle>
+            <CardDescription>Use the email and password your administrator gave you.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <form onSubmit={signIn} className="space-y-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="email">Email</Label>
+                <Input id="email" type="email" autoComplete="username" required value={email}
+                  onChange={(e) => setEmail(e.target.value)} />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="password">Password</Label>
+                <Input id="password" type="password" autoComplete="current-password" required value={password}
+                  onChange={(e) => setPassword(e.target.value)} />
+              </div>
+              {loginError && <p role="alert" className="text-destructive text-sm">{loginError}</p>}
+              <Button type="submit" className="w-full" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</Button>
+            </form>
+          </CardContent>
+        </Card>
+        {demoMode && <Card>
+          <CardHeader>
+            <CardTitle>Or try a demo user</CardTitle>
             <CardDescription>
               Fictional seeded identities. Permissions are checked by the server for every action, so each person only
               sees and does what their role allows.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-6">
-            {error && (
-              <Alert variant="destructive">
-                <AlertTitle>Cannot reach the backend</AlertTitle>
-                <AlertDescription>{error}. Is it running at {API_URL}?</AlertDescription>
-              </Alert>
-            )}
+            <Alert>
+              <AlertDescription>Demo mode: these identities are fictional and are not a real sign-in.</AlertDescription>
+            </Alert>
             {!users && !error && <p className="text-muted-foreground text-sm">Loading users…</p>}
             {users && GROUPS.map((g) => {
               const list = users.filter(g.match)
@@ -93,7 +149,7 @@ export default function LoginPage() {
               )
             })}
           </CardContent>
-        </Card>
+        </Card>}
       </div>
     </div>
   )

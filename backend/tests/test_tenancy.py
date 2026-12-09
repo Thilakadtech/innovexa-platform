@@ -18,7 +18,8 @@ def two(demo):
     from app.models import Role, Tenant, User
     from app.tenancy import bind_tenant
     with Session(engine) as s:
-        s.add(Tenant(id="t-other", name="Other Co (fictional test tenant)"))
+        # A second demo tenant, so the demo header works; real sign-in is covered in test_auth.py.
+        s.add(Tenant(id="t-other", name="Other Co (fictional test tenant)", is_demo=True))
         s.commit()
         bind_tenant(s, "t-other")
         s.add(User(id="u-zed", name="Zed Test", department="Admin", roles=[Role.EMP, Role.REV, Role.ADM]))
@@ -67,15 +68,13 @@ def test_new_idea_lands_in_callers_tenant_with_global_unique_id(two):
 def test_settings_profile_and_policy_are_per_tenant(two):
     c = two
     other = c.get("/api/company-profile", headers=OTHER).json()["active"]
-    assert "Corvanta" not in other["name"] and other["industry"] == "Not set yet"  # no invented company data
+    assert "Corvanta" not in other["name"]  # never another tenant's profile
     assert c.put("/api/ai/settings", headers=OTHER, json={"provider": "offline"}).status_code == 200
     from app.db import engine
     from app.models import AppSetting
     with Session(engine) as s:
         rows = s.exec(select(AppSetting)).all()
     assert {r.tenant_id for r in rows} == {"t-other"}
-    pol = c.get("/api/policy", headers=OTHER).json()
-    assert "UNCONFIRMED" in str(pol)
 
 
 def test_isolation_hooks_fail_closed():

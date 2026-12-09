@@ -13,11 +13,11 @@ from sqlmodel import Session
 
 from .audit import audit
 from .auth import Actor, current_user, hidden_idea_ids
-from .config import AI_STALE_PENDING_MINUTES, APP_NAME, CORS_ORIGINS, DATABASE_URL, DEMO_MODE, SEED_MODE
+from .config import AI_STALE_PENDING_MINUTES, APP_NAME, CORS_ORIGINS, DATABASE_URL, DEMO_MODE, SESSION_COOKIE, SEED_MODE
 from .db import engine, get_session
 from .migrate import migrate
 from .models import Role
-from .routers import admin, ideas
+from .routers import admin, auth as auth_routes, ideas
 from .seed import seed
 
 log = logging.getLogger("innovexa")
@@ -55,6 +55,20 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(title=APP_NAME, version="0.3.0", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=CORS_ORIGINS, allow_credentials=True,
                    allow_methods=["*"], allow_headers=["*"])
+
+
+@app.middleware("http")
+async def csrf_guard(request, call_next):
+    """Cookie-authenticated writes must carry X-Requested-With, which a cross-site form cannot send
+    and a cross-origin script cannot send without passing the CORS allow-list."""
+    if (request.method in ("POST", "PUT", "PATCH", "DELETE") and request.cookies.get(SESSION_COOKIE)
+            and not request.headers.get("x-requested-with")):
+        from fastapi.responses import JSONResponse
+        return JSONResponse({"detail": "Missing X-Requested-With header"}, status_code=403)
+    return await call_next(request)
+
+
+app.include_router(auth_routes.router)
 app.include_router(admin.router)
 app.include_router(ideas.router)
 

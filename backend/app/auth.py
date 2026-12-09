@@ -10,12 +10,13 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Optional
 
-from fastapi import Depends, Header, HTTPException
+from fastapi import Depends, HTTPException, Request
 from sqlmodel import Session, select
 
-from .config import TRIAGE_USER_IDS
+from .config import DEMO_MODE, SESSION_COOKIE, TRIAGE_USER_IDS
 from .db import get_session
-from .models import Idea, IdeaAccess, ReviewAssignment, Role, Tenant, User
+from .models import AuthSession, Idea, IdeaAccess, ReviewAssignment, Role, Tenant, User, utcnow
+from .security import token_hash
 from .tenancy import bind_tenant
 
 
@@ -47,17 +48,44 @@ def actor_from(u: User) -> Actor:
                  tenant_id=u.tenant_id)
 
 
-def current_user(x_user_id: Optional[str] = Header(default=None),
-                 session: Session = Depends(get_session)) -> Actor:
-    if not x_user_id:
-        raise HTTPException(401, "Sign in: pick a demo user (X-User-Id header missing)")
-    # Sign-in lookup happens before any tenant is known, so it is the one query allowed to skip the filter.
-    u = session.get(User, x_user_id.strip(), execution_options={"skip_tenant": True})
-    if not u:
-        raise HTTPException(401, f"Unknown user {x_user_id}")
+def _resolve_session_user(request: Request, session: Session) -> Optional[User]:
+    """User of a valid sign-in cookie, or None."""
+    token = request.cookies.get(SESSION_COOKIE)
+    if not token:
+        return None
+    a = session.get(AuthSession, token_hash(token))
+    if not a or a.revoked_at or _naive(a.expires_at) <= _naive(utcnow()):
+        return None
+    return session.get(User, a.user_id, execution_options={"skip_tenant": True})
+
+
+def _naive(d):
+    return d.replace(tzinfo=None) if d and d.tzinfo else d
+
+
+def current_user(request: Request, session: Session = Depends(get_session)) -> Actor:
+    """Who is calling. A sign-in cookie always wins. The X-User-Id header (demo identity picker)
+    is accepted only in DEMO_MODE, only for demo identities without a password, in a demo tenant.
+    The user lookups run before any tenant is known, so they are the only queries that skip the filter."""
+    u = _resolve_session_user(request, session)
+    if u is None:
+        x_user_id = (request.headers.get("x-user-id") or "").strip()
+        if not x_user_id:
+            raise HTTPException(401, "Please sign in")
+        if not DEMO_MODE:
+            raise HTTPException(401, "Please sign in (demo identities are switched off)")
+        u = session.get(User, x_user_id, execution_options={"skip_tenant": True})
+        if not u:
+            raise HTTPException(401, f"Unknown user {x_user_id}")
+        if u.password_hash:
+            raise HTTPException(401, "This account signs in with a password")
+    if not u.is_active:
+        raise HTTPException(401, "This account is disabled")
     t = session.get(Tenant, u.tenant_id)
     if not t or t.status != "active":
         raise HTTPException(403, "Your organisation's workspace is not active")
+    if not request.cookies.get(SESSION_COOKIE) and not t.is_demo:
+        raise HTTPException(401, "Please sign in")
     bind_tenant(session, u.tenant_id)
     return actor_from(u)
 

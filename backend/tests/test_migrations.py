@@ -63,7 +63,7 @@ def test_pre_tenancy_database_upgrades_to_demo_tenant_with_backup(tmp_path, mig)
         c.exec_driver_sql("INSERT INTO approvalpolicy (version, threshold_inr, created_by, created_at) "
                           "VALUES (1, 50000, 'system', '2026-01-01')")
     applied = mig.migrate(eng, url)
-    assert applied == ["0002_tenancy"]
+    assert applied[0] == "0002_tenancy"
     assert len(list(tmp_path.glob("old.db.bak-*"))) == 1
     with eng.connect() as c:
         assert c.exec_driver_sql("SELECT tenant_id FROM user WHERE id='u-x'").scalar() == "t-corvanta"
@@ -83,3 +83,17 @@ def test_tenancy_downgrade_restores_single_tenant_schema(tmp_path, mig):
     with eng.connect() as c:
         assert "tenant" not in inspect(c).get_table_names()
         assert "tenant_id" not in {col["name"] for col in inspect(c).get_columns("idea")}
+
+
+def test_auth_migration_keeps_existing_users_active(tmp_path, mig):
+    from alembic import command
+    url = f"sqlite:///{tmp_path}/a.db"
+    eng = create_engine(url)
+    with eng.begin() as c:
+        command.upgrade(mig._config(c), "0002_tenancy")
+        c.exec_driver_sql("INSERT INTO tenant (id, name, status, is_demo, created_at) VALUES ('t-q','Q','active',0,'2026-01-01')")
+        c.exec_driver_sql("INSERT INTO user (id, name, department, title, roles, tenant_id) VALUES ('u-q','Q','Dev','','[]','t-q')")
+    mig.migrate(eng, url)
+    with eng.connect() as c:
+        assert c.exec_driver_sql("SELECT is_active, password_hash FROM user WHERE id='u-q'").one() == (1, None)
+        assert mig.schema_diff(c) == []

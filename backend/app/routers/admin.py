@@ -7,7 +7,7 @@ from sqlmodel import Session, select
 from ..audit import audit
 from ..auth import Actor, current_user, hidden_idea_ids, require
 from ..company import active_profile, as_dict, source
-from ..config import CRITERIA, DEMO_MODE, DEPARTMENTS, IDEA_TYPES, PROMPT_VERSION, RUBRIC_VERSION
+from ..config import CRITERIA, DEMO_MODE, SESSION_COOKIE, DEPARTMENTS, IDEA_TYPES, PROMPT_VERSION, RUBRIC_VERSION
 from ..db import get_session
 from ..evaluation.providers import PROVIDERS, resolve
 from ..models import AppSetting, ApprovalPolicy, CompanyProfile, Decision, HistoryEvent, Idea, Role, Status, Tenant, User
@@ -23,18 +23,21 @@ router = APIRouter(prefix="/api")
 def users(request: Request, session: Session = Depends(get_session)):
     """Seeded fictional demo identities for the user picker (no secrets, no real people).
     Open only in DEMO_MODE (the picker runs before anyone is signed in); otherwise sign-in is required."""
-    if not DEMO_MODE:
-        current_user(request.headers.get("x-user-id"), session)  # binds the caller's tenant: own users only
-        return session.exec(select(User).order_by(User.id)).all()
-    if request.headers.get("x-user-id"):
+    if not DEMO_MODE or request.headers.get("x-user-id") or request.cookies.get(SESSION_COOKIE):
         # Signed-in callers (e.g. picking an owner) only ever see their own tenant's people.
-        current_user(request.headers.get("x-user-id"), session)
-        return session.exec(select(User).order_by(User.id)).all()
+        current_user(request, session)
+        return [user_public(u) for u in session.exec(select(User).order_by(User.id)).all() if u.is_active]
     # Demo picker before sign-in: every demo identity, labelled with its tenant.
     tenants = {t.id: t for t in session.exec(select(Tenant)).all()}
     users = session.exec(select(User).order_by(User.id).execution_options(skip_tenant=True)).all()
-    return [{**u.model_dump(), "tenant_name": tenants[u.tenant_id].name if u.tenant_id in tenants else None}
-            for u in users if u.tenant_id in tenants and tenants[u.tenant_id].is_demo]
+    return [{**user_public(u), "tenant_name": tenants[u.tenant_id].name}
+            for u in users if u.tenant_id in tenants and tenants[u.tenant_id].is_demo and not u.password_hash]
+
+
+def user_public(u: User) -> dict:
+    """What other people may see about a user: never the password hash or sign-in details."""
+    return {"id": u.id, "name": u.name, "department": u.department, "title": u.title, "roles": u.roles,
+            "sme_area": u.sme_area, "tenant_id": u.tenant_id}
 
 
 @router.get("/me")

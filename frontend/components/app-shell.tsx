@@ -8,7 +8,7 @@ import {
 } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
-import { apiFetch, hasRole, homeFor, setSession, type SessionUser } from "@/lib/api"
+import { apiFetch, hasRole, homeFor, signOut, type SessionUser } from "@/lib/api"
 import { ROLE_LABELS } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { useSession } from "./use-session"
@@ -87,9 +87,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <Button
               variant="ghost"
               size="icon"
-              title="Switch user"
-              onClick={() => {
-                setSession(null)
+              title={user.password_login ? "Sign out" : "Switch user"}
+              onClick={async () => {
+                await signOut()
                 router.replace("/")
               }}
             >

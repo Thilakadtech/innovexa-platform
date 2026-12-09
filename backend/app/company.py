@@ -56,10 +56,10 @@ FIELDS = ("name", "industry", "about", "domains", "products_services", "clients_
 
 
 def is_demo_tenant(session: Session) -> bool:
-    from .models import Tenant
+    """True only for the seeded fictional demo company, which is the only tenant given sample content."""
+    from .config import DEMO_TENANT_ID
     from .tenancy import current_tenant
-    t = session.get(Tenant, current_tenant(session))
-    return bool(t and t.is_demo)
+    return current_tenant(session) == DEMO_TENANT_ID
 
 
 def empty_profile(session: Session) -> dict:

@@ -84,3 +84,14 @@ AI_TIMEOUT_SECONDS = float(os.getenv("AI_TIMEOUT_SECONDS", "60"))
 AI_MAX_RETRIES = int(os.getenv("AI_MAX_RETRIES", "2"))
 # Evaluations left "pending" longer than this (e.g. after a server restart) are marked failed on startup.
 AI_STALE_PENDING_MINUTES = int(os.getenv("AI_STALE_PENDING_MINUTES", "10"))
+
+# Pilot authentication (decision D-02): email + password, server-side sessions in an HttpOnly cookie.
+SESSION_COOKIE = "innovexa_session"
+SESSION_HOURS = float(os.getenv("SESSION_HOURS", "12"))
+COOKIE_SECURE = os.getenv("COOKIE_SECURE", "false").lower() == "true"  # set true behind HTTPS
+LOGIN_MAX_FAILURES = int(os.getenv("LOGIN_MAX_FAILURES", "5"))  # per email+IP, then locked for the window
+LOGIN_LOCK_MINUTES = int(os.getenv("LOGIN_LOCK_MINUTES", "15"))
+PASSWORD_MIN_LENGTH = int(os.getenv("PASSWORD_MIN_LENGTH", "12"))
+
+# The seeded fictional demo company (all sample data lives here).
+DEMO_TENANT_ID = "t-corvanta"

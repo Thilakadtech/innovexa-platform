@@ -6,7 +6,10 @@ export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000
 
 /** The demo user picked on the sign-in screen. Only the id is sent to the backend, which
  *  resolves roles and department itself; roles here are just for showing the right screens. */
-export type SessionUser = Pick<User, "id" | "name" | "department" | "roles" | "title" | "tenant_name">
+export type SessionUser = Pick<User, "id" | "name" | "department" | "roles" | "title" | "tenant_name"> & {
+  /** true when signed in with email + password (cookie session), false/absent for demo identities */
+  password_login?: boolean
+}
 
 const KEY = "idealoop.user.v2"
 
@@ -25,6 +28,16 @@ export function setSession(user: SessionUser | null) {
   if (user) window.localStorage.setItem(KEY, JSON.stringify(user))
   else window.localStorage.removeItem(KEY)
   window.dispatchEvent(new Event("idealoop-session"))
+}
+
+/** Sign out: ends the server session (if any) and forgets the local user. */
+export async function signOut() {
+  try {
+    await apiFetch("/api/auth/logout", { method: "POST" })
+  } catch {
+    // already signed out
+  }
+  setSession(null)
 }
 
 export function hasRole(user: SessionUser | null | undefined, ...roles: RoleCode[]) {
@@ -53,8 +66,10 @@ export async function apiFetch<T = unknown>(path: string, init: RequestInit = {}
   const user = getSession()
   const headers = new Headers(init.headers)
   if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json")
-  if (user) headers.set("X-User-Id", user.id)
-  const res = await fetch(`${API_URL}${path}`, { ...init, headers, cache: "no-store" })
+  // Demo identities send X-User-Id; password sign-ins use the HttpOnly session cookie instead.
+  if (user && !user.password_login) headers.set("X-User-Id", user.id)
+  headers.set("X-Requested-With", "fetch") // CSRF guard for cookie-authenticated writes
+  const res = await fetch(`${API_URL}${path}`, { ...init, headers, cache: "no-store", credentials: "include" })
   const text = await res.text()
   const data = text ? JSON.parse(text) : null
   if (!res.ok) {
