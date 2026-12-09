@@ -103,7 +103,7 @@ export default function LoginPage() {
           {error && (
             <Alert variant="destructive" className="mb-4">
               <AlertTitle>Cannot reach the server</AlertTitle>
-              <AlertDescription>{error}. Is the backend running at {API_URL}?</AlertDescription>
+              <AlertDescription>{error}. Is the backend running at {API_URL || "this server (/api)"}?</AlertDescription>
             </Alert>
           )}
           <h2 className="text-2xl font-semibold tracking-tight">Sign in to your company workspace</h2>
