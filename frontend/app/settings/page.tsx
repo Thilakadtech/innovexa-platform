@@ -6,7 +6,9 @@ import { CheckCircle2, CircleDashed } from "lucide-react"
 import { CompanyProfileCard } from "@/components/admin/company-profile"
 import { PeopleCard } from "@/components/admin/people"
 import { SetupCard } from "@/components/admin/setup"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { DepartmentsCard } from "@/components/admin/departments"
+import { PageHeader } from "@/components/page-header"
+import { useSearchParams } from "next/navigation"
 import { fmtDate, inr } from "@/lib/format"
 
 import { Alert, AlertDescription } from "@/components/ui/alert"
@@ -27,29 +29,22 @@ interface PolicyView {
   decisions: { idea_id: string; outcome: string; policy_version: number; route: string; actor: string; at: string }[]
 }
 
+const SECTIONS: Record<string, { title: string; sub: string; body: () => React.ReactNode }> = {
+  setup: { title: "Setup", sub: "Complete these steps, then launch your workspace.", body: () => <SetupCard /> },
+  people: { title: "People & roles", sub: "Invite people and choose what each person can do.", body: () => <PeopleCard /> },
+  company: { title: "Company profile", sub: "The AI uses this context in every evaluation.", body: () => <div className="space-y-6"><DepartmentsCard /><CompanyProfileCard editable /></div> },
+  policy: { title: "Approval policy", sub: "Who decides which ideas. Every change is a new version.", body: () => <PolicySettings /> },
+  ai: { title: "AI model", sub: "Which model evaluates ideas. Keys stay on the server.", body: () => <AiSettings /> },
+  audit: { title: "Audit log", sub: "Every change, who made it and when.", body: () => <AuditLog /> },
+}
+
 export default function SettingsPage() {
+  const tab = useSearchParams().get("tab") ?? "setup"
+  const s = SECTIONS[tab] ?? SECTIONS.setup
   return (
-    <div className="max-w-4xl space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold">Admin settings</h1>
-        <p className="text-muted-foreground text-sm">Setup, people and roles, company context, approval policy, AI model and the audit trail. Every change is versioned and logged.</p>
-      </div>
-      <Tabs defaultValue="setup">
-        <TabsList>
-          <TabsTrigger value="setup">Setup</TabsTrigger>
-          <TabsTrigger value="people">People</TabsTrigger>
-          <TabsTrigger value="company">Company profile</TabsTrigger>
-          <TabsTrigger value="policy">Approval policy</TabsTrigger>
-          <TabsTrigger value="ai">AI model</TabsTrigger>
-          <TabsTrigger value="audit">Audit log</TabsTrigger>
-        </TabsList>
-        <TabsContent value="setup" className="mt-4"><SetupCard /></TabsContent>
-        <TabsContent value="people" className="mt-4"><PeopleCard /></TabsContent>
-        <TabsContent value="company" className="mt-4"><CompanyProfileCard editable /></TabsContent>
-        <TabsContent value="policy" className="mt-4"><PolicySettings /></TabsContent>
-        <TabsContent value="ai" className="mt-4"><AiSettings /></TabsContent>
-        <TabsContent value="audit" className="mt-4"><AuditLog /></TabsContent>
-      </Tabs>
+    <div className="max-w-5xl">
+      <PageHeader title={s.title} sub={s.sub} />
+      {s.body()}
     </div>
   )
 }
@@ -70,7 +65,7 @@ function PolicySettings() {
       const v = await apiFetch<PolicyView>("/api/policy", { method: "PUT", body: JSON.stringify({ threshold_inr: Number(threshold), note: note || null }) })
       load(v)
       setNote("")
-      setMsg(`Policy v${v.active.version} is active. Ideas not yet routed follow it. Routed ideas keep their route until a reviewer re-routes them; past decisions keep their version.`)
+      setMsg(`Version ${v.active.version} is active.`)
     } catch (e) {
       setError((e as Error).message)
     }
@@ -82,9 +77,7 @@ function PolicySettings() {
         <CardHeader>
           <CardTitle>Approval threshold</CardTitle>
           <CardDescription>
-            Policy v{view.active.version}: investment above {inr(view.active.threshold_inr)} goes to leadership. High risk or
-            sensitive ideas always need a specialist review and leadership; several departments or company-wide reach goes to
-            leadership; otherwise the department head decides.
+            Version {view.active.version}. Above {inr(view.active.threshold_inr)} goes to leadership; high risk, sensitive or cross-department ideas too. Otherwise the department head decides.
           </CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4 sm:grid-cols-[200px_1fr]">
@@ -94,25 +87,25 @@ function PolicySettings() {
             <Input id="pnote" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Why it changed" /></div>
         </CardContent>
         <CardFooter className="justify-between gap-3">
-          <span className="text-sm">{msg && <span className="text-emerald-700">{msg}</span>}{error && <span className="text-destructive">{error}</span>}</span>
+          <span className="text-sm">{msg && <span className="text-success">{msg}</span>}{error && <span className="text-destructive">{error}</span>}</span>
           <Button onClick={save} disabled={!threshold || Number(threshold) < 0}>Save new version</Button>
         </CardFooter>
       </Card>
       <div className="grid gap-6 md:grid-cols-2">
         <Card>
-          <CardHeader><CardTitle className="text-base">Pending ideas and their current route</CardTitle></CardHeader>
+          <CardHeader><CardTitle className="text-base">Open ideas and their route</CardTitle></CardHeader>
           <CardContent>
             <Table>
               <TableHeader><TableRow><TableHead>Idea</TableHead><TableHead>Status</TableHead><TableHead>Route</TableHead></TableRow></TableHeader>
               <TableBody>{view.pending_routes.map((r) => (
                 <TableRow key={r.idea_id}><TableCell className="font-mono text-xs">{r.idea_id}</TableCell><TableCell className="text-xs">{r.status}</TableCell>
-                  <TableCell className="text-xs">{r.label} <span className="text-muted-foreground">(v{r.policy_version})</span>{r.route_outdated && <Badge variant="outline" className="ml-1 border-amber-200 bg-amber-50 text-[10px] text-amber-800">re-route needed</Badge>}</TableCell></TableRow>
+                  <TableCell className="text-xs">{r.label} <span className="text-muted-foreground">(v{r.policy_version})</span>{r.route_outdated && <Badge variant="warning" className="ml-1 text-[10px]">re-route needed</Badge>}</TableCell></TableRow>
               ))}</TableBody>
             </Table>
           </CardContent>
         </Card>
         <Card>
-          <CardHeader><CardTitle className="text-base">Decisions (keep the policy they were made under)</CardTitle></CardHeader>
+          <CardHeader><CardTitle className="text-base">Recent decisions</CardTitle></CardHeader>
           <CardContent>
             <Table>
               <TableHeader><TableRow><TableHead>Idea</TableHead><TableHead>Outcome</TableHead><TableHead>Policy</TableHead></TableRow></TableHeader>
@@ -136,7 +129,7 @@ function AuditLog() {
   if (error) return <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>
   return (
     <Card>
-      <CardHeader><CardTitle>Audit log</CardTitle><CardDescription>Most recent 200 events. Sensitive ideas you are not authorised for are left out.</CardDescription></CardHeader>
+      <CardHeader><CardTitle>Audit log</CardTitle><CardDescription>Latest 200 events.</CardDescription></CardHeader>
       <CardContent>
         <Table>
           <TableHeader><TableRow><TableHead>When</TableHead><TableHead>Who</TableHead><TableHead>Event</TableHead><TableHead>Idea</TableHead><TableHead>Detail</TableHead></TableRow></TableHeader>
@@ -185,11 +178,10 @@ function AiSettings() {
 
   return (
     <div className="space-y-6">
-      <p className="text-muted-foreground text-sm">Innovexa is model-agnostic: every provider gets the same prompt (with the company profile) and must return the same structured assessment.</p>
       <Card>
         <CardHeader>
           <CardTitle>Default evaluation model</CardTitle>
-          <CardDescription>Used for new submissions and revisions. Managers can still pick a different model per run on any idea.</CardDescription>
+          <CardDescription>Used for new and revised ideas.</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-1.5">
@@ -211,14 +203,14 @@ function AiSettings() {
           )}
         </CardContent>
         <CardFooter className="justify-between gap-3">
-          <span className="text-sm">{msg && <span className="text-emerald-700">{msg}</span>}{error && <span className="text-destructive">{error}</span>}</span>
+          <span className="text-sm">{msg && <span className="text-success">{msg}</span>}{error && <span className="text-destructive">{error}</span>}</span>
           <Button onClick={save}>Save</Button>
         </CardFooter>
       </Card>
       <Card>
         <CardHeader>
           <CardTitle>Providers</CardTitle>
-          <CardDescription>API keys are read from <code>backend/.env</code> on the server, never entered in the browser.</CardDescription>
+          <CardDescription>Keys are set in <code>backend/.env</code> on the server.</CardDescription>
         </CardHeader>
         <CardContent>
           <Table>
@@ -228,15 +220,15 @@ function AiSettings() {
                 <TableRow key={x.name}>
                   <TableCell className="font-medium">{x.label}</TableCell>
                   <TableCell>{x.configured
-                    ? <Badge variant="outline" className="border-emerald-200 text-emerald-700"><CheckCircle2 /> Ready</Badge>
-                    : <Badge variant="outline" className="text-muted-foreground"><CircleDashed /> No key</Badge>}</TableCell>
+                    ? <Badge variant="outline" className="border-emerald-200 text-success"><CheckCircle2 /> Ready</Badge>
+                    : <Badge variant="neutral"><CircleDashed /> No key</Badge>}</TableCell>
                   <TableCell className="font-mono text-xs">{x.key_env ?? "–"}</TableCell>
                   <TableCell className="font-mono text-xs">{x.default_model || "set OPENAI_MODEL"}</TableCell>
                 </TableRow>
               ))}
             </TableBody>
           </Table>
-          <Alert className="mt-4"><AlertDescription>If a live provider fails (bad key, quota, network), Innovexa falls back to the offline rubric and labels the result, so a demo never breaks.</AlertDescription></Alert>
+          <p className="text-muted-foreground mt-4 text-xs">If a provider fails, the offline rubric is used and the result is labelled.</p>
         </CardContent>
       </Card>
     </div>

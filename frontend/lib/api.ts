@@ -47,10 +47,7 @@ export function hasRole(user: SessionUser | null | undefined, ...roles: RoleCode
 /** Where a user lands after sign-in. */
 export function homeFor(user: SessionUser) {
   if (hasRole(user, "PLT") && !hasRole(user, "EMP", "ADM")) return "/platform"
-  if (hasRole(user, "REV", "SME", "DEP", "LDR")) return "/manager"
-  if (hasRole(user, "ADM")) return "/settings"
-  if (hasRole(user, "OWN") && !hasRole(user, "REV")) return "/delivery"
-  return "/employee"
+  return "/home"
 }
 
 export class ApiError extends Error {

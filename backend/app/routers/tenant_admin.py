@@ -197,21 +197,21 @@ def setup_checks(session: Session) -> list[dict]:
     users = [u for u in session.exec(select(User)).all() if u.is_active]
     has_role = lambda *r: [u for u in users if set(r) & set(u.roles or [])]  # noqa: E731
     return [
-        {"key": "profile", "label": "Company profile filled in and saved by an administrator", "required": True,
+        {"key": "profile", "label": "Describe your company", "required": True,
          "done": prof.created_by != "system" and prof.industry != "Not set yet" and bool(prof.strategic_priorities),
-         "hint": "Describe the company and at least one strategic priority (Admin settings, Company profile)."},
-        {"key": "policy", "label": "Approval policy reviewed and saved by an administrator", "required": True,
-         "done": pol.created_by != "system",
-         "hint": "The starting threshold is only an example. Review it and save your own version."},
-        {"key": "departments", "label": "Departments added", "required": True,
+         "hint": "Industry, products and at least one strategic priority."},
+        {"key": "departments", "label": "Add your departments", "required": True,
          "done": bool(stored_departments(session)) or is_demo_tenant(session),
          "hint": "List the departments ideas come from and are routed to."},
-        {"key": "approvers", "label": "At least one department head or leadership approver", "required": True,
-         "done": bool(has_role(Role.DEP, Role.LDR)), "hint": "Invite or assign a Department head or Leadership role."},
-        {"key": "reviewers", "label": "At least one reviewer to triage ideas", "required": True,
-         "done": bool(has_role(Role.REV)), "hint": "Assign the Reviewer role to someone."},
-        {"key": "employees", "label": "People invited to submit ideas", "required": False,
-         "done": len(users) > len(has_role(Role.ADM)), "hint": "Invite employees from the People tab."},
+        {"key": "policy", "label": "Confirm your approval policy", "required": True,
+         "done": pol.created_by != "system",
+         "hint": "The starting threshold is only an example. Save your own."},
+        {"key": "approvers", "label": "Assign at least one approver", "required": True,
+         "done": bool(has_role(Role.DEP, Role.LDR)), "hint": "A Department head or Leadership role."},
+        {"key": "reviewers", "label": "Assign at least one reviewer", "required": True,
+         "done": bool(has_role(Role.REV)), "hint": "Reviewers triage new ideas."},
+        {"key": "employees", "label": "Invite your people", "required": False,
+         "done": len(users) > len(has_role(Role.ADM)), "hint": "Everyone invited can submit ideas."},
     ]
 
 

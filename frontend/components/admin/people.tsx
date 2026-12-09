@@ -1,19 +1,20 @@
 "use client"
 
-import { useCallback, useEffect, useState } from "react"
-import { Copy, UserPlus } from "lucide-react"
+import { useCallback, useEffect, useMemo, useState } from "react"
+import { Copy, Link2, MoreHorizontal, Search, UserPlus } from "lucide-react"
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { apiFetch, getSession } from "@/lib/api"
-import { fmtDate, ROLE_LABELS } from "@/lib/format"
+import { ROLE_HELP, ROLE_LABELS } from "@/lib/format"
 
 interface Person {
   id: string
@@ -27,36 +28,49 @@ interface Person {
 }
 interface PeopleView { people: Person[]; roles: { code: string; label: string }[]; departments: string[] }
 
-const STATUS: Record<Person["status"], { label: string; cls: string }> = {
-  active: { label: "Active", cls: "border-emerald-200 bg-emerald-50 text-emerald-800" },
-  invited: { label: "Invited", cls: "border-sky-200 bg-sky-50 text-sky-800" },
-  invite_expired: { label: "Invite expired", cls: "border-amber-200 bg-amber-50 text-amber-800" },
-  suspended: { label: "Suspended", cls: "border-red-200 bg-red-50 text-red-800" },
-  demo: { label: "Demo identity", cls: "" },
+const STATUS: Record<Person["status"], { label: string; v: "success" | "info" | "warning" | "danger" | "neutral" }> = {
+  active: { label: "Active", v: "success" },
+  invited: { label: "Invited", v: "info" },
+  invite_expired: { label: "Invite expired", v: "warning" },
+  suspended: { label: "Suspended", v: "danger" },
+  demo: { label: "Demo", v: "neutral" },
 }
 
 function RolePicker({ roles, value, onChange }: { roles: PeopleView["roles"]; value: string[]; onChange: (v: string[]) => void }) {
   return (
-    <div className="flex flex-wrap gap-3">
-      {roles.filter((r) => r.code !== "EMP").map((r) => (
-        <label key={r.code} className="flex items-center gap-1.5 text-sm">
-          <Checkbox checked={value.includes(r.code)}
-            onCheckedChange={(c) => onChange(c ? [...value, r.code] : value.filter((x) => x !== r.code))} />
-          {r.label}
-        </label>
-      ))}
+    <div className="grid gap-2 sm:grid-cols-2">
+      {roles.filter((r) => r.code !== "EMP").map((r) => {
+        const on = value.includes(r.code)
+        return (
+          <label key={r.code} className={`flex cursor-pointer gap-3 rounded-lg border p-3 transition-colors ${on ? "border-orange-300 bg-accent" : "hover:bg-muted/60"}`}>
+            <Checkbox className="mt-0.5" checked={on} onCheckedChange={(c) => onChange(c ? [...value, r.code] : value.filter((x) => x !== r.code))} />
+            <span><span className="block text-sm font-medium">{ROLE_LABELS[r.code] ?? r.label}</span>
+              <span className="text-muted-foreground block text-xs">{ROLE_HELP[r.code]}</span></span>
+          </label>
+        )
+      })}
     </div>
   )
 }
 
-/** Company Admin: invite people, change roles, suspend or reactivate. Nobody is ever deleted. */
+function RoleChips({ roles }: { roles: string[] }) {
+  const shown = roles.filter((r) => r !== "EMP" || roles.length === 1)
+  return <div className="flex flex-wrap gap-1">{shown.map((r) => <Badge key={r} variant={r === "ADM" ? "info" : "neutral"}>{ROLE_LABELS[r] ?? r}</Badge>)}</div>
+}
+
+const EMPTY = { name: "", email: "", department: "", title: "", roles: [] as string[] }
+
+/** Company Admin: invite people, assign roles, suspend or reactivate. Nobody is ever deleted. */
 export function PeopleCard() {
   const [view, setView] = useState<PeopleView | null>(null)
   const [error, setError] = useState("")
-  const [form, setForm] = useState({ name: "", email: "", department: "", title: "", roles: [] as string[] })
+  const [inviting, setInviting] = useState(false)
+  const [form, setForm] = useState(EMPTY)
   const [link, setLink] = useState<{ name: string; url: string } | null>(null)
   const [editing, setEditing] = useState<Person | null>(null)
   const [busy, setBusy] = useState(false)
+  const [q, setQ] = useState("")
+  const [copied, setCopied] = useState(false)
   const me = getSession()?.id
 
   const load = useCallback(() => {
@@ -65,152 +79,167 @@ export function PeopleCard() {
   useEffect(load, [load])
 
   const run = async (fn: () => Promise<unknown>) => {
-    setBusy(true)
-    setError("")
-    try {
-      await fn()
-      load()
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Something went wrong")
-    } finally {
-      setBusy(false)
-    }
+    setBusy(true); setError("")
+    try { await fn(); load(); return true }
+    catch (e) { setError(e instanceof Error ? e.message : "Something went wrong"); return false }
+    finally { setBusy(false) }
   }
+  const showLink = (name: string, path: string) => { setCopied(false); setLink({ name, url: `${window.location.origin}${path}` }) }
 
-  const showLink = (name: string, path: string) =>
-    setLink({ name, url: `${window.location.origin}${path}` })
+  const shown = useMemo(() => (view?.people ?? []).filter((p) =>
+    !q || `${p.name} ${p.email} ${p.department} ${p.roles.map((r) => ROLE_LABELS[r]).join(" ")}`.toLowerCase().includes(q.toLowerCase())), [view, q])
 
-  const invite = (e: React.FormEvent) => {
-    e.preventDefault()
-    run(async () => {
-      const r = await apiFetch<{ person: Person; invite_path: string }>("/api/tenant/people", {
-        method: "POST", body: JSON.stringify({ ...form, roles: ["EMP", ...form.roles] }),
-      })
-      showLink(r.person.name, r.invite_path)
-      setForm({ name: "", email: "", department: form.department, title: "", roles: [] })
-    })
-  }
+  if (!view) return <p className="text-muted-foreground text-sm">{error || "Loading…"}</p>
+  const noDepts = view.departments.length <= 3
 
-  if (!view) return <p className="text-muted-foreground text-sm">{error || "Loading people…"}</p>
+  const actions = (p: Person) => (
+    <div className="flex flex-wrap justify-end gap-1">
+      <Button size="sm" variant="outline" onClick={() => setEditing(p)}>Edit roles</Button>
+      {(p.status === "invited" || p.status === "invite_expired") && (
+        <Button size="sm" variant="ghost" disabled={busy} onClick={() => run(async () => {
+          const r = await apiFetch<{ invite_path: string }>(`/api/tenant/people/${p.id}/invite`, { method: "POST" })
+          showLink(p.name, r.invite_path)
+        })}><Link2 /> New link</Button>
+      )}
+      {p.id !== me && p.status !== "suspended" && p.status !== "demo" && (
+        <Button size="sm" variant="ghost" className="text-destructive" disabled={busy}
+          onClick={() => run(() => apiFetch(`/api/tenant/people/${p.id}/suspend`, { method: "POST" }))}>Suspend</Button>
+      )}
+      {p.status === "suspended" && (
+        <Button size="sm" variant="ghost" disabled={busy}
+          onClick={() => run(() => apiFetch(`/api/tenant/people/${p.id}/reactivate`, { method: "POST" }))}>Reactivate</Button>
+      )}
+    </div>
+  )
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
       {link && (
-        <Alert className="border-sky-200 bg-sky-50">
+        <Alert className="border-blue-200 bg-blue-50">
           <AlertTitle>Invitation link for {link.name}</AlertTitle>
           <AlertDescription>
-            <p className="mb-2">Send this link to them yourself. It works once and is shown only now.</p>
-            <div className="flex gap-2">
-              <Input readOnly value={link.url} className="bg-white font-mono text-xs" onFocus={(e) => e.target.select()} />
-              <Button type="button" variant="outline" size="sm" onClick={() => navigator.clipboard?.writeText(link.url)}>
-                <Copy /> Copy
+            <p className="mb-2">Send it to them. It works once and is shown only now.</p>
+            <div className="flex w-full flex-col gap-2 sm:flex-row">
+              <Input readOnly value={link.url} className="bg-white font-mono text-xs" onFocus={(e) => e.target.select()} aria-label="Invitation link" />
+              <Button type="button" variant="outline" onClick={() => { navigator.clipboard?.writeText(link.url); setCopied(true) }}>
+                <Copy /> {copied ? "Copied" : "Copy"}
               </Button>
             </div>
           </AlertDescription>
         </Alert>
       )}
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2"><UserPlus className="size-4" /> Invite a person</CardTitle>
-          <CardDescription>Everyone is an Employee. Add any other roles they need. Roles can be changed later.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <form onSubmit={invite} className="grid gap-3 sm:grid-cols-2">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+        <div className="relative flex-1 sm:max-w-sm">
+          <Search className="text-muted-foreground absolute top-1/2 left-3 size-4 -translate-y-1/2" />
+          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search people or roles" className="pl-9" aria-label="Search people" />
+        </div>
+        <span className="text-muted-foreground text-sm sm:ml-2">{view.people.length} people</span>
+        <Button className="sm:ml-auto" onClick={() => { setForm(EMPTY); setInviting(true) }}><UserPlus /> Invite person</Button>
+      </div>
+
+      {/* Desktop table */}
+      <Card className="hidden py-0 md:flex">
+        <Table>
+          <TableHeader><TableRow>
+            <TableHead className="pl-5">Name</TableHead><TableHead>Department</TableHead><TableHead>Roles</TableHead>
+            <TableHead>Status</TableHead><TableHead className="pr-5 text-right"><span className="sr-only">Actions</span><MoreHorizontal className="ml-auto size-4" aria-hidden /></TableHead>
+          </TableRow></TableHeader>
+          <TableBody>
+            {shown.map((p) => (
+              <TableRow key={p.id}>
+                <TableCell className="pl-5"><div className="font-medium">{p.name}</div><div className="text-muted-foreground text-xs">{p.email ?? "–"}</div></TableCell>
+                <TableCell>{p.department}</TableCell>
+                <TableCell className="max-w-64 whitespace-normal"><RoleChips roles={p.roles} /></TableCell>
+                <TableCell><Badge variant={STATUS[p.status].v}>{STATUS[p.status].label}</Badge></TableCell>
+                <TableCell className="pr-5">{actions(p)}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </Card>
+
+      {/* Phone cards */}
+      <ul className="space-y-3 md:hidden">
+        {shown.map((p) => (
+          <li key={p.id} className="bg-card space-y-3 rounded-xl border p-4 shadow-xs">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0"><div className="font-medium">{p.name}</div>
+                <div className="text-muted-foreground truncate text-xs">{p.email ?? "–"} · {p.department}</div></div>
+              <Badge variant={STATUS[p.status].v}>{STATUS[p.status].label}</Badge>
+            </div>
+            <RoleChips roles={p.roles} />
+            {actions(p)}
+          </li>
+        ))}
+      </ul>
+
+      <Dialog open={inviting} onOpenChange={setInviting}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto rounded-2xl sm:max-w-2xl">
+          <DialogHeader><DialogTitle>Invite a person</DialogTitle>
+            <DialogDescription>Everyone can submit ideas. Add the roles they need.</DialogDescription></DialogHeader>
+          {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
+          {noDepts && <Alert><AlertDescription>Add your departments first (Company profile), so people can be placed in them.</AlertDescription></Alert>}
+          <form id="invite-form" className="grid gap-4 sm:grid-cols-2" onSubmit={async (e) => {
+            e.preventDefault()
+            await run(async () => {
+              const r = await apiFetch<{ person: Person; invite_path: string }>("/api/tenant/people", {
+                method: "POST", body: JSON.stringify({ ...form, roles: ["EMP", ...form.roles] }),
+              })
+              showLink(r.person.name, r.invite_path)
+              setInviting(false)
+            })
+          }}>
             <div className="space-y-1.5"><Label htmlFor="p-name">Full name</Label>
               <Input id="p-name" required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></div>
             <div className="space-y-1.5"><Label htmlFor="p-email">Work email</Label>
               <Input id="p-email" type="email" required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></div>
-            <div className="space-y-1.5"><Label>Department</Label>
+            <div className="space-y-1.5"><Label htmlFor="p-dept">Department</Label>
               <Select value={form.department} onValueChange={(v) => setForm({ ...form, department: v })}>
-                <SelectTrigger className="w-full"><SelectValue placeholder="Choose a department" /></SelectTrigger>
+                <SelectTrigger id="p-dept" className="w-full"><SelectValue placeholder="Choose" /></SelectTrigger>
                 <SelectContent>{view.departments.map((d) => <SelectItem key={d} value={d}>{d}</SelectItem>)}</SelectContent>
               </Select></div>
-            <div className="space-y-1.5"><Label htmlFor="p-title">Job title (optional)</Label>
+            <div className="space-y-1.5"><Label htmlFor="p-title">Job title <span className="text-muted-foreground font-normal">(optional)</span></Label>
               <Input id="p-title" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} /></div>
-            <div className="space-y-1.5 sm:col-span-2"><Label>Extra roles</Label>
+            <div className="space-y-2 sm:col-span-2"><Label>Roles</Label>
               <RolePicker roles={view.roles} value={form.roles} onChange={(roles) => setForm({ ...form, roles })} /></div>
-            <div className="sm:col-span-2">
-              <Button type="submit" disabled={busy || !form.department}>Create invitation</Button>
-            </div>
           </form>
-        </CardContent>
-      </Card>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setInviting(false)}>Cancel</Button>
+            <Button type="submit" form="invite-form" disabled={busy || !form.department}>Create invitation</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
-      <Card>
-        <CardHeader><CardTitle>People</CardTitle>
-          <CardDescription>Changes are logged. Suspending someone signs them out everywhere and keeps everything they wrote.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <Table>
-            <TableHeader><TableRow>
-              <TableHead>Name</TableHead><TableHead>Department</TableHead><TableHead>Roles</TableHead>
-              <TableHead>Status</TableHead><TableHead className="text-right">Actions</TableHead>
-            </TableRow></TableHeader>
-            <TableBody>
-              {view.people.map((p) => (
-                <TableRow key={p.id}>
-                  <TableCell><div className="font-medium">{p.name}</div><div className="text-muted-foreground text-xs">{p.email ?? "no email"}</div></TableCell>
-                  <TableCell>{p.department}</TableCell>
-                  <TableCell><div className="flex flex-wrap gap-1">
-                    {p.roles.filter((r) => r !== "EMP" || p.roles.length === 1).map((r) =>
-                      <Badge key={r} variant="outline" className="px-1.5 py-0 text-[10px]">{ROLE_LABELS[r] ?? r}</Badge>)}
-                  </div></TableCell>
-                  <TableCell>
-                    <Badge variant="outline" className={STATUS[p.status].cls}>{STATUS[p.status].label}</Badge>
-                    {p.status === "invited" && p.invite_expires_at &&
-                      <div className="text-muted-foreground mt-0.5 text-[11px]">until {fmtDate(p.invite_expires_at)}</div>}
-                  </TableCell>
-                  <TableCell className="space-x-1 text-right whitespace-nowrap">
-                    <Button size="sm" variant="ghost" onClick={() => setEditing(p)} >Edit</Button>
-                    {(p.status === "invited" || p.status === "invite_expired") && (
-                      <Button size="sm" variant="ghost" disabled={busy} onClick={() => run(async () => {
-                        const r = await apiFetch<{ invite_path: string }>(`/api/tenant/people/${p.id}/invite`, { method: "POST" })
-                        showLink(p.name, r.invite_path)
-                      })}>New link</Button>
-                    )}
-                    {p.id !== me && p.status !== "suspended" && (
-                      <Button size="sm" variant="ghost" className="text-destructive" disabled={busy}
-                        onClick={() => run(() => apiFetch(`/api/tenant/people/${p.id}/suspend`, { method: "POST" }))}>Suspend</Button>
-                    )}
-                    {p.status === "suspended" && (
-                      <Button size="sm" variant="ghost" disabled={busy}
-                        onClick={() => run(() => apiFetch(`/api/tenant/people/${p.id}/reactivate`, { method: "POST" }))}>Reactivate</Button>
-                    )}
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </CardContent>
-      </Card>
-
-      {editing && (
-        <Card className="border-primary/40">
-          <CardHeader><CardTitle className="text-base">Edit {editing.name}</CardTitle>
-            <CardDescription>Past reviews and decisions keep the role and name they were made under.</CardDescription></CardHeader>
-          <CardContent className="space-y-3">
-            <div className="space-y-1.5"><Label>Department</Label>
-              <Select value={editing.department} onValueChange={(v) => setEditing({ ...editing, department: v })}>
-                <SelectTrigger className="w-full sm:w-72"><SelectValue /></SelectTrigger>
-                <SelectContent>{view.departments.map((d) => <SelectItem key={d} value={d}>{d}</SelectItem>)}</SelectContent>
-              </Select></div>
-            <div className="space-y-1.5"><Label htmlFor="e-title">Job title</Label>
-              <Input id="e-title" className="sm:w-72" value={editing.title} onChange={(e) => setEditing({ ...editing, title: e.target.value })} /></div>
-            <div className="space-y-1.5"><Label>Roles</Label>
-              <RolePicker roles={view.roles} value={editing.roles} onChange={(roles) => setEditing({ ...editing, roles })} /></div>
-            <div className="flex gap-2">
-              <Button disabled={busy} onClick={() => run(async () => {
-                await apiFetch(`/api/tenant/people/${editing.id}`, { method: "PUT", body: JSON.stringify({
-                  department: editing.department, title: editing.title, roles: editing.roles }) })
-                setEditing(null)
-              })}>Save</Button>
-              <Button variant="outline" onClick={() => setEditing(null)}>Cancel</Button>
+      <Dialog open={!!editing} onOpenChange={(o) => !o && setEditing(null)}>
+        {editing && (
+          <DialogContent className="max-h-[90vh] overflow-y-auto rounded-2xl sm:max-w-2xl">
+            <DialogHeader><DialogTitle>{editing.name}</DialogTitle>
+              <DialogDescription>Past reviews keep the role they were made under.</DialogDescription></DialogHeader>
+            {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-1.5"><Label htmlFor="e-dept">Department</Label>
+                <Select value={editing.department} onValueChange={(v) => setEditing({ ...editing, department: v })}>
+                  <SelectTrigger id="e-dept" className="w-full"><SelectValue /></SelectTrigger>
+                  <SelectContent>{Array.from(new Set([editing.department, ...view.departments])).map((d) => <SelectItem key={d} value={d}>{d}</SelectItem>)}</SelectContent>
+                </Select></div>
+              <div className="space-y-1.5"><Label htmlFor="e-title">Job title</Label>
+                <Input id="e-title" value={editing.title} onChange={(e) => setEditing({ ...editing, title: e.target.value })} /></div>
+              <div className="space-y-2 sm:col-span-2"><Label>Roles</Label>
+                <RolePicker roles={view.roles} value={editing.roles} onChange={(roles) => setEditing({ ...editing, roles })} /></div>
             </div>
-          </CardContent>
-        </Card>
-      )}
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setEditing(null)}>Cancel</Button>
+              <Button disabled={busy} onClick={async () => {
+                const ok = await run(() => apiFetch(`/api/tenant/people/${editing.id}`, { method: "PUT", body: JSON.stringify({
+                  department: editing.department, title: editing.title, roles: editing.roles }) }))
+                if (ok) setEditing(null)
+              }}>Save</Button>
+            </DialogFooter>
+          </DialogContent>
+        )}
+      </Dialog>
     </div>
   )
 }

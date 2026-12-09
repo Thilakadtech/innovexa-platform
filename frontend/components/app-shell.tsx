@@ -1,10 +1,11 @@
 "use client"
 
 import Link from "next/link"
-import { usePathname, useRouter } from "next/navigation"
+import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { useEffect, useState } from "react"
 import {
-  BarChart3, Building2, Building, ClipboardList, Copy, Inbox, LogOut, Menu, Plus, Search, Settings,
+  BarChart3, Building2, Building, ClipboardList, Copy, History, House, Inbox, LogOut, Menu, Plus, Rocket, Scale,
+  Search, Sparkles, Users,
 } from "lucide-react"
 
 import { BrandMark } from "@/components/brand"
@@ -20,26 +21,53 @@ type Group = { label?: string; items: Item[] }
 
 const isPlatformOnly = (u: SessionUser) => hasRole(u, "PLT") && !hasRole(u, "EMP", "ADM")
 
+const tenantUser = (u: SessionUser) => !isPlatformOnly(u)
 const GROUPS: Group[] = [
   {
     items: [
-      { href: "/manager", label: "Review queue", icon: Inbox, show: (u) => hasRole(u, "REV", "SME", "DEP", "LDR") },
-      { href: "/employee", label: "My ideas", icon: ClipboardList, show: (u) => !isPlatformOnly(u) },
-      { href: "/ideas", label: "All ideas", icon: Search, show: (u) => !isPlatformOnly(u) },
-      { href: "/overlap", label: "Overlaps", icon: Copy, show: (u) => hasRole(u, "REV") },
-      { href: "/delivery", label: "Impact", icon: BarChart3, show: (u) => !isPlatformOnly(u) },
-      { href: "/company", label: "Company", icon: Building2, show: (u) => !isPlatformOnly(u) },
+      { href: "/home", label: "Home", icon: House, show: tenantUser },
+      { href: "/employee", label: "My ideas", icon: ClipboardList, show: (u) => hasRole(u, "EMP") },
+      { href: "/ideas", label: "Explore ideas", icon: Search, show: tenantUser },
     ],
   },
-  { label: "Admin", items: [{ href: "/settings", label: "Workspace admin", icon: Settings, show: (u) => hasRole(u, "ADM") }] },
-  { label: "Innovexa", items: [{ href: "/platform", label: "Tenants", icon: Building, show: (u) => hasRole(u, "PLT") }] },
+  {
+    label: "Review",
+    items: [
+      { href: "/manager", label: "Review queue", icon: Inbox, show: (u) => hasRole(u, "REV", "SME", "DEP", "LDR") },
+      { href: "/overlap", label: "Duplicates", icon: Copy, show: (u) => hasRole(u, "REV") },
+    ],
+  },
+  {
+    label: "Delivery",
+    items: [{ href: "/delivery", label: "Initiatives & impact", icon: BarChart3, show: (u) => hasRole(u, "OWN", "DEP", "LDR", "REV", "ADM") }],
+  },
+  {
+    label: "Admin",
+    items: [
+      { href: "/settings?tab=setup", label: "Setup", icon: Rocket, show: (u) => hasRole(u, "ADM") },
+      { href: "/settings?tab=people", label: "People & roles", icon: Users, show: (u) => hasRole(u, "ADM") },
+      { href: "/settings?tab=company", label: "Company profile", icon: Building2, show: (u) => hasRole(u, "ADM") },
+      { href: "/settings?tab=policy", label: "Approval policy", icon: Scale, show: (u) => hasRole(u, "ADM") },
+      { href: "/settings?tab=ai", label: "AI model", icon: Sparkles, show: (u) => hasRole(u, "ADM") },
+      { href: "/settings?tab=audit", label: "Audit log", icon: History, show: (u) => hasRole(u, "ADM") },
+    ],
+  },
+  { items: [{ href: "/company", label: "About the company", icon: Building2, show: (u) => tenantUser(u) && !hasRole(u, "ADM") }] },
+  { label: "Innovexa platform", items: [{ href: "/platform", label: "Companies", icon: Building, show: (u) => hasRole(u, "PLT") }] },
 ]
 
 function initials(name: string) {
   return name.split(" ").map((p) => p[0]).join("").slice(0, 2).toUpperCase()
 }
 
+function isActive(href: string, pathname: string, tab: string | null) {
+  const [path, query] = href.split("?")
+  if (query) return pathname === path && (tab ?? "setup") === new URLSearchParams(query).get("tab")
+  return pathname === path || pathname.startsWith(path + "/")
+}
+
 function Nav({ user, pathname, onNavigate }: { user: SessionUser; pathname: string; onNavigate?: () => void }) {
+  const tab = useSearchParams().get("tab")
   return (
     <nav className="flex flex-1 flex-col gap-5 overflow-y-auto px-3" aria-label="Main">
       {hasRole(user, "EMP") && (
@@ -54,7 +82,7 @@ function Nav({ user, pathname, onNavigate }: { user: SessionUser; pathname: stri
           <div key={gi} className="space-y-1">
             {g.label && <div className="text-muted-foreground px-3 pb-1 text-[11px] font-semibold tracking-wider uppercase">{g.label}</div>}
             {items.map(({ href, label, icon: Icon }) => {
-              const active = pathname === href || pathname.startsWith(href + "/")
+              const active = isActive(href, pathname, tab)
               return (
                 <Link
                   key={href}
@@ -142,7 +170,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <SheetContent>
             <SheetTitle className="sr-only">Menu</SheetTitle>
             <SheetDescription className="sr-only">Main navigation</SheetDescription>
-            <div className="px-5 py-5"><BrandMark sub={sub} /></div>
+            <div className="py-5 pr-14 pl-5"><BrandMark sub={sub} /></div>
             <Nav user={user} pathname={pathname} onNavigate={() => setMenuOpen(false)} />
             <UserFooter user={user} onSignOut={out} />
           </SheetContent>

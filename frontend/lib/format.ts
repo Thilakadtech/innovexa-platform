@@ -48,7 +48,19 @@ export function ideaTypeStyle(t: string | null | undefined) {
 }
 
 export const ROLE_LABELS: Record<string, string> = {
-  EMP: "Employee", REV: "Reviewer", SME: "Specialist", DEP: "Dept head", LDR: "Leadership", OWN: "Owner", ADM: "Admin", PLT: "Platform admin",
+  EMP: "Employee", REV: "Reviewer", SME: "Specialist", DEP: "Department head", LDR: "Leadership", OWN: "Owner", ADM: "Admin", PLT: "Platform admin",
+}
+
+/** What each role can do, in one line (Personas, Roles & Permissions Matrix). */
+export const ROLE_HELP: Record<string, string> = {
+  EMP: "Submits ideas and follows their progress",
+  REV: "Triages new ideas and routes them for review",
+  SME: "Gives expert review on risk, cost or security",
+  DEP: "Decides ideas for their department",
+  LDR: "Decides high-value and cross-department ideas",
+  OWN: "Delivers approved ideas and reports results",
+  ADM: "Manages people, roles and company settings",
+  PLT: "Creates and manages customer companies",
 }
 
 export const RECOMMENDATION_LABELS: Record<string, string> = {
@@ -60,17 +72,33 @@ export const RECOMMENDATION_LABELS: Record<string, string> = {
 
 export const STATUS_STYLES: Record<IdeaStatus, string> = {
   Submitted: "bg-slate-100 text-slate-700 border-slate-200",
-  "Under Review": "bg-indigo-50 text-indigo-700 border-indigo-200",
-  "Needs Revision": "bg-amber-50 text-amber-800 border-amber-200",
-  "Decision Pending": "bg-violet-50 text-violet-700 border-violet-200",
-  Approved: "bg-emerald-50 text-emerald-700 border-emerald-200",
-  Rejected: "bg-rose-50 text-rose-700 border-rose-200",
-  Parked: "bg-zinc-100 text-zinc-600 border-zinc-200",
-  Withdrawn: "bg-zinc-50 text-zinc-500 border-zinc-200",
-  "In Implementation": "bg-sky-50 text-sky-700 border-sky-200",
-  Implemented: "bg-teal-50 text-teal-700 border-teal-200",
+  "Under Review": "bg-blue-50 text-blue-700 border-blue-200",
+  "Needs Revision": "bg-[#FFF4DA] text-[#8A4B08] border-amber-200",
+  "Decision Pending": "bg-[#FFF1E8] text-[#9A3A0C] border-orange-200",
+  Approved: "bg-green-50 text-green-800 border-green-200",
+  Rejected: "bg-red-50 text-red-700 border-red-200",
+  Parked: "bg-slate-100 text-slate-600 border-slate-200",
+  Withdrawn: "bg-slate-50 text-slate-500 border-slate-200",
+  "In Implementation": "bg-[#E6F8F6] text-[#0B5F57] border-teal-200",
+  Implemented: "bg-[#E6F8F6] text-[#0B5F57] border-teal-300",
   "Impact Verified": "bg-green-100 text-green-800 border-green-300",
   Closed: "bg-slate-200 text-slate-700 border-slate-300",
+}
+
+/** One plain line per status: what it means and who acts next (UX spec section 9). */
+export const STATUS_HELP: Record<IdeaStatus, string> = {
+  Submitted: "Waiting for a reviewer to triage it",
+  "Under Review": "Reviewers are assessing it",
+  "Needs Revision": "The submitter needs to update it",
+  "Decision Pending": "Waiting for an approver's decision",
+  Approved: "Approved. Next: assign an owner and plan",
+  Rejected: "Declined, with a reason",
+  Parked: "Deferred for now",
+  Withdrawn: "Withdrawn by the submitter",
+  "In Implementation": "Being delivered",
+  Implemented: "Delivered. Waiting for verified results",
+  "Impact Verified": "Results independently verified",
+  Closed: "Complete",
 }
 
 /** The main path, for the lifecycle stepper. */
