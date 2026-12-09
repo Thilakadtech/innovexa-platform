@@ -159,7 +159,7 @@ export function ProblemSection({ pv, records, canValidate, ideaId, onChanged }: 
               <span><span className="font-medium">{PROBLEM[r.status]?.label}</span> · {r.actor_name} ({r.source.replace("_", " ")}), {fmtDate(r.created_at)}: <span className="text-muted-foreground">{r.note}</span></span>
             </div>
           ))}
-          {latest && latest.status !== pv.status && <p className="text-muted-foreground text-[11px]">Recorded after this assessment ran. Re-evaluate to include it.</p>}
+          {latest && latest.status !== pv.status && <p className="text-muted-foreground text-[11px]">Recorded after this assessment ran. A new assessment including it starts automatically; refresh in a moment.</p>}
         </div>
       )}
       {canValidate && <RecordValidation ideaId={ideaId} onDone={onChanged} />}

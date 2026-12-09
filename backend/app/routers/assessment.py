@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlmodel import Session, select
 
@@ -13,7 +13,7 @@ from ..auth import Actor, current_user, is_submitter, require
 from ..db import get_session
 from ..evaluation.service import explain_difference
 from ..models import Attachment, Evaluation, ProblemValidation, Role, utcnow
-from .ideas import detail, get_idea
+from .ideas import detail, get_idea, schedule_evaluation
 
 router = APIRouter(prefix="/api")
 VALIDATOR_ROLES = (Role.REV, Role.SME, Role.DEP, Role.LDR)
@@ -33,10 +33,11 @@ def can_validate(user: Actor, idea) -> bool:
 
 
 @router.post("/ideas/{idea_id}/validation", status_code=201)
-def record_validation(idea_id: str, body: ValidationIn, user: Actor = Depends(current_user),
+def record_validation(idea_id: str, body: ValidationIn, bg: BackgroundTasks, user: Actor = Depends(current_user),
                       session: Session = Depends(get_session)):
     """An authorised person records validation evidence about the idea's problem. This sets the problem-validation
-    status shown on the idea and is used as validation evidence by the next assessment. It is not an approval."""
+    status shown on the idea and is used as validation evidence. It is not an approval. Recording it automatically
+    starts a new assessment (default provider) so the shown result always reflects the latest validation evidence."""
     idea = get_idea(session, idea_id, user)
     if not can_validate(user, idea):
         raise HTTPException(403, "Only a reviewer, specialist, department head, leadership or the reporting manager "
@@ -45,8 +46,9 @@ def record_validation(idea_id: str, body: ValidationIn, user: Actor = Depends(cu
                                   note=body.note.strip(), actor_id=user.id, actor_name=user.name,
                                   actor_role=user.role_label))
     audit(session, "validation", user.name, actor_id=user.id, idea_id=idea_id, revision=idea.revision,
-          note=f"Problem validation: {body.status.replace('_', ' ')} ({body.source.replace('_', ' ')}). {body.note.strip()[:300]}")
-    session.commit()
+          note=f"Problem validation: {body.status.replace('_', ' ')} ({body.source.replace('_', ' ')}). {body.note.strip()[:300]} A new assessment runs automatically.")
+    session.commit()  # committed first so the new run's frozen context includes this record
+    schedule_evaluation(session, bg, idea)  # the run logs its own "evaluated" event when it finishes
     return detail(idea_id, user, session)
 
 

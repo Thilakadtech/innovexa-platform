@@ -12,7 +12,7 @@ the run is requested), rubric version, prompt version. Sources, each with an id 
 | Idea evidence | `IDEA-012.description`, `IDEA-012.att-…` | The selected revision's fields and the documents attached up to that revision (employee-supplied, unverified) |
 | Company context | `PROFILE-v3.company`, `PROFILE-v3.priority-01` | What the company is and wants. Not proof that a problem exists |
 | Company evidence | `EVIDENCE.att-…` | Company documents an admin classified as evidence (`PATCH /api/files/{id}/evidence`), with verified/unverified status |
-| Validation evidence | `VALIDATION.7` | Checks recorded by authorised people (`POST /api/ideas/{id}/validation`) |
+| Validation evidence | `VALIDATION.7` | Checks recorded by authorised people (`POST /api/ideas/{id}/validation`; not the contributor). Recording one automatically starts a new assessment with the default provider |
 
 Related or duplicate ideas are never included. Missing inputs are listed, never substituted.
 

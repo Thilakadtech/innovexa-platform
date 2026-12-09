@@ -371,9 +371,16 @@ def test_G_missing_evidence_means_not_validated_and_only_people_change_it(live, 
     assert c.post(f"/api/ideas/{tw}/validation", headers=TW, json=body).status_code == 403  # not the contributor
     r = c.post(f"/api/ideas/{tw}/validation", headers=TW_REV, json=body)
     assert r.status_code == 201 and r.json()["validations"][0]["status"] == "partially_validated"
-    ev = evaluate(c, tw, headers=TW_REV)["evaluation"]
-    assert ev["problem_status"] == "partially_validated"
+    runs_before = len(d["evaluations"]) if "evaluations" in d else None
+    # no manual re-evaluate: recording the validation re-runs the assessment by itself
+    d2 = c.get(f"/api/ideas/{tw}", headers=TW_REV).json()
+    ev = d2["evaluation"]
+    if runs_before is not None:
+        assert len(d2["evaluations"]) == runs_before + 1
+    assert ev["status"] == "done" and ev["problem_status"] == "partially_validated"
     assert any(s["kind"] == "validation" for s in ev["input_manifest"]["sources"])
+    ev = evaluate(c, tw, headers=TW_REV)["evaluation"]  # a live run also gets the record, labelled
+    assert ev["problem_status"] == "partially_validated"
     assert "18 of 60" in live.cap.calls[-1]["user"]  # validation evidence reaches the next assessment, labelled
 
 
