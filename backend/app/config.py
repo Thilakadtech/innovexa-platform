@@ -11,6 +11,10 @@ except ImportError:  # python-dotenv is optional
 
 # v2 schema (PRD v2.0) uses a new file so the old demo database is left untouched.
 DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./idealoop_v2.db")
+# Hosted Postgres (e.g. Render) hands out postgres:// or postgresql:// URLs; use the psycopg 3 driver we install.
+for _prefix in ("postgres://", "postgresql://"):
+    if DATABASE_URL.startswith(_prefix):
+        DATABASE_URL = "postgresql+psycopg://" + DATABASE_URL[len(_prefix):]
 CORS_ORIGINS = os.getenv("CORS_ORIGINS", "http://localhost:3000").split(",")
 
 # Default AI provider for new evaluations: auto | gemini | anthropic | openai | offline (alias: none).

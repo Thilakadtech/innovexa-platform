@@ -1,0 +1,81 @@
+# Render Blueprint for Innovexa: Render Dashboard > New > Blueprint > pick this repository.
+# Creates three resources: the Next.js frontend (the URL people open), the FastAPI backend and a Postgres database.
+# The browser only talks to the frontend; it proxies /api/* to the backend (frontend/next.config.ts).
+# Full walkthrough: docs/deploy-render.md
+#
+# Plans: everything starts on Render's free tier. Free limits to know:
+#   - web services sleep after 15 minutes idle; the first visit after that takes about a minute
+#   - free Postgres expires 30 days after creation (upgrade it in the dashboard to keep the data)
+#   - files on a free service are lost on every restart or redeploy, so idea attachments do not survive.
+#     To keep them: give innovexa-api a paid plan and uncomment its `disk` block and UPLOAD_DIR below.
+
+services:
+  - type: web
+    name: innovexa-api
+    runtime: python
+    plan: free
+    region: singapore
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips "*"
+    healthCheckPath: /api/health
+    # disk:
+    #   name: uploads
+    #   mountPath: /var/data
+    #   sizeGB: 1
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.13.5
+      - key: DATABASE_URL
+        fromDatabase:
+          name: innovexa-db
+          property: connectionString
+      # Schema migrations run on startup. On Postgres the app requires this opt-in.
+      - key: DB_AUTO_MIGRATE
+        value: "true"
+      # Encrypts company AI keys stored in the database. Generated once by Render; never change it
+      # or stored AI keys can no longer be read (admins would have to enter them again).
+      - key: SECRET_KEY
+        generateValue: true
+      # DEMO_MODE=true keeps the "pick a person" demo sign-in. Anyone with the URL can then act as any
+      # demo person and as the demo platform admin. Fine for a hackathon demo with fictional data;
+      # set it to "false" before real people or real company data use the site.
+      - key: DEMO_MODE
+        value: "true"
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: SEED_MODE
+        value: demo
+      - key: LLM_PROVIDER
+        value: auto
+      # Optional server-wide AI keys. Leave blank to use the offline rubric or keys that admins add in the app.
+      - key: GEMINI_API_KEY
+        sync: false
+      # - key: UPLOAD_DIR
+      #   value: /var/data/uploads
+
+  - type: web
+    name: innovexa-web
+    runtime: node
+    plan: free
+    region: singapore
+    rootDir: frontend
+    buildCommand: npm ci && npm run build
+    startCommand: npm run start -- -H 0.0.0.0 -p $PORT
+    envVars:
+      - key: NODE_VERSION
+        value: 22.12.0
+      # Public hostname of the backend; next.config.ts turns it into https://<host> for the /api proxy.
+      # If this ever comes through empty, set BACKEND_URL=https://<backend>.onrender.com instead and redeploy.
+      - key: BACKEND_HOST
+        fromService:
+          name: innovexa-api
+          type: web
+          envVarKey: RENDER_EXTERNAL_HOSTNAME
+
+databases:
+  - name: innovexa-db
+    plan: free
+    region: singapore
+    databaseName: innovexa
+    user: innovexa

@@ -48,6 +48,9 @@ portfolio has data; `SEED_MODE=fresh` starts all 11 sample ideas as Submitted.
 Sample ideas: IDEA-001..008 are the organizers' (internal improvements). IDEA-009..011 are our own fictional
 business-growth ideas: a new product, an improvement to a client's product and an improvement to our own product.
 
+## Hosting
+To host it on Render (frontend, backend and Postgres from one Blueprint), see `docs/deploy-render.md`.
+
 ## AI providers (model-agnostic)
 Every provider gets the same prompt and must return the same structured assessment
 (`backend/app/evaluation/schema.py`); the weighted score is computed by the backend.
