@@ -10,7 +10,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { API_URL, apiFetch, homeFor, setSession, type SessionUser } from "@/lib/api"
+import { API_URL, apiFetch, homeFor, setSession, signOut, type SessionUser } from "@/lib/api"
 import { ROLE_LABELS } from "@/lib/format"
 import type { RoleCode, User } from "@/lib/types"
 
@@ -83,8 +83,11 @@ export default function LoginPage() {
     }
   }
 
-  const go = (u: User) => {
+  const go = async (u: User) => {
     const s = { id: u.id, name: u.name, department: u.department, roles: u.roles, title: u.title, tenant_name: u.tenant_name }
+    // End any password session first: its cookie always wins over the demo identity, so the app would show the
+    // demo person's name while acting as the signed-in account (and showing that company's data).
+    await signOut()
     setSession(s)
     router.push(homeFor(s))
   }
