@@ -29,7 +29,7 @@ function RerouteNotice({ detail, onChanged }: { detail: IdeaDetail; onChanged: (
       <AlertTriangle />
       <AlertTitle>Routed under policy v{r.policy_version}; v{r.active_policy_version} is now active</AlertTitle>
       <AlertDescription className="space-y-2">
-        <p>This route still applies. A reviewer can move the idea to the current policy; the change is logged.</p>
+        <p>This route still applies. A reviewer can move it to the current policy.</p>
         {detail.can_route && (
           <div className="flex flex-wrap gap-2">
             <Input className="h-8 max-w-sm bg-white" placeholder="Reason for re-routing" value={reason}
@@ -64,7 +64,7 @@ export function RouteCard({ detail, onChanged }: { detail: IdeaDetail; onChanged
       </CardHeader>
       <CardContent className="space-y-3 text-sm">
         <div className="flex items-center gap-2">
-          <Badge className={cn(r.route === "hold" ? "bg-amber-100 text-amber-900" : r.route === "leadership" ? "bg-violet-100 text-violet-900" : "bg-emerald-100 text-emerald-900")}>{r.label}</Badge>
+          <Badge className={cn(r.route === "hold" ? "bg-amber-100 text-amber-900" : r.route === "leadership" ? "bg-orange-100 text-orange-900" : "bg-success text-success")}>{r.label}</Badge>
           {r.sme_required && <Badge variant="outline">SME review required</Badge>}
         </div>
         <ul className="text-muted-foreground list-disc space-y-1 pl-5 text-xs">{r.reasons.map((x) => <li key={x}>{x}</li>)}</ul>
@@ -82,7 +82,7 @@ export function RouteCard({ detail, onChanged }: { detail: IdeaDetail; onChanged
           <Alert className="border-amber-200 bg-amber-50 py-2"><AlertTriangle /><AlertTitle className="text-xs">Before a decision</AlertTitle>
             <AlertDescription className="text-xs"><ul className="list-disc pl-4">{detail.readiness.blockers.map((b) => <li key={b}>{b}</li>)}</ul></AlertDescription></Alert>
         )}
-        {detail.readiness?.ready && <p className="flex items-center gap-1 text-xs text-emerald-700"><CheckCircle2 className="size-3.5" /> All required reviews are in. A reviewer can send it for decision.</p>}
+        {detail.readiness?.ready && <p className="flex items-center gap-1 text-xs text-success"><CheckCircle2 className="size-3.5" /> All required reviews are in. A reviewer can send it for decision.</p>}
       </CardContent>
     </Card>
   )
@@ -134,7 +134,7 @@ function RoutingDialog({ detail, onChanged }: { detail: IdeaDetail; onChanged: (
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>Confirm routing for {i.id}</DialogTitle>
-          <DialogDescription>The AI proposed departments; you decide who reviews. Investment, risk and sensitivity drive the approval route.</DialogDescription>
+          <DialogDescription>You choose who reviews. Cost, risk and sensitivity set the approval route.</DialogDescription>
         </DialogHeader>
         <div className="space-y-4 text-sm">
           <div className="space-y-2">
@@ -198,7 +198,7 @@ export function ReviewsCard({ detail, onChanged }: { detail: IdeaDetail; onChang
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2"><Users className="size-5" /> Reviews &amp; decisions</CardTitle>
-        <CardDescription>Each department records its own recommendation. A resubmission marks earlier reviews stale.</CardDescription>
+        <CardDescription>Each department records its recommendation.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
         {detail.reviews.map((r) => <ReviewRow key={r.id} r={r} ideaId={detail.idea.id} onChanged={onChanged} />)}
@@ -243,7 +243,7 @@ function ReviewRow({ r, ideaId, onChanged }: { r: Review; ideaId: string; onChan
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-medium capitalize">{name}</span>
         {r.stale ? <Badge variant="outline" className="border-amber-300 text-amber-800">Stale: re-confirm</Badge>
-          : r.status === "submitted" ? <Badge variant="outline" className="border-emerald-200 text-emerald-700">{RECOMMENDATION_LABELS[r.recommendation ?? ""]}</Badge>
+          : r.status === "submitted" ? <Badge variant="outline" className="border-green-200 text-success">{RECOMMENDATION_LABELS[r.recommendation ?? ""]}</Badge>
           : <Badge variant="outline"><Clock className="size-3" /> Pending</Badge>}
         {r.blocking && <Badge variant="destructive">Blocking concern</Badge>}
         {r.reviewer_name && <span className="text-muted-foreground text-xs">{r.reviewer_name}{r.submitted_at ? ` · ${fmtDate(r.submitted_at)}` : ""}{r.reviewed_revision ? ` · rev ${r.reviewed_revision}` : ""}</span>}

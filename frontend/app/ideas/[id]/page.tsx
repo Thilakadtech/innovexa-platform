@@ -3,7 +3,7 @@
 import Link from "next/link"
 import { useParams, useSearchParams } from "next/navigation"
 import { useCallback, useEffect, useRef, useState } from "react"
-import { ArrowLeft, History, Lock, PenLine, Rocket } from "lucide-react"
+import { ArrowLeft, Check, History, Lock, PenLine, Rocket } from "lucide-react"
 
 import { AIReportCard, type CoachSuggestion } from "@/components/idea/ai-report"
 import { DecisionPanel } from "@/components/idea/decision-panel"
@@ -21,7 +21,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { apiFetch, hasRole } from "@/lib/api"
 import { deliveryApi, type Initiative } from "@/lib/delivery"
-import { IDEA_TYPE_LABELS, MAIN_PATH, fmtDate, ideaTypeStyle } from "@/lib/format"
+import { IDEA_TYPE_LABELS, MAIN_PATH, STATUS_HELP, fmtDate, ideaTypeStyle } from "@/lib/format"
 import type { IdeaDetail, IdeaStatus } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
@@ -68,48 +68,50 @@ export default function IdeaPage() {
         <ArrowLeft className="size-4" /> Back
       </Link>
       {search.get("new") && d.idea.revision === 1 && (
-        <Alert className="border-emerald-200 bg-emerald-50"><AlertTitle>Thanks! {d.idea.id} was submitted.</AlertTitle>
-          <AlertDescription>The AI coach below suggests improvements you can accept into a new revision while a reviewer triages it.</AlertDescription></Alert>
+        <Alert className="border-green-200 bg-green-50"><AlertTitle>Thanks! {d.idea.id} was submitted.</AlertTitle>
+          <AlertDescription>See the AI&apos;s suggestions below while a reviewer picks it up.</AlertDescription></Alert>
       )}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <div className="text-muted-foreground flex items-center gap-2 font-mono text-xs">
-            {d.idea.id} · revision {d.idea.revision}
+            {d.idea.id} · v{d.idea.revision}
             {d.idea.visibility === "sensitive" && <Badge variant="outline" className="font-sans"><Lock className="size-3" /> Sensitive</Badge>}
             {d.idea.idea_type && <Badge variant="outline" className={`font-sans ${ideaTypeStyle(d.idea.idea_type)}`}>{IDEA_TYPE_LABELS[d.idea.idea_type]}</Badge>}
           </div>
-          <h1 className="text-2xl font-semibold">{d.idea.title}</h1>
-          <div className="text-muted-foreground text-sm">{d.idea.department} · submitted by {d.idea.submitter} · {fmtDate(d.idea.created_at)}</div>
+          <h1 className="mt-1 text-2xl font-semibold tracking-tight sm:text-[28px]">{d.idea.title}</h1>
+          <div className="text-muted-foreground text-sm">{d.idea.department} · {d.idea.submitter} · {fmtDate(d.idea.created_at)}</div>
         </div>
-        <StatusBadge status={d.idea.status} className="px-3 py-1 text-sm" />
+        <div className="flex flex-col items-start gap-1 sm:items-end">
+          <StatusBadge status={d.idea.status} className="px-3 py-1 text-sm" />
+          <span className="text-muted-foreground text-xs">{STATUS_HELP[d.idea.status]}</span>
+        </div>
       </div>
       <Stepper status={d.idea.status} />
 
       {d.is_submitter && lastDecision && (
-        <Alert className={d.idea.status === "Needs Revision" ? "border-amber-200 bg-amber-50" : ""}>
+        <Alert className={d.idea.status === "Needs Revision" ? "border-amber-200 bg-[#FFF4DA]" : ""}>
           <AlertTitle>Feedback from {lastDecision.actor} ({lastDecision.to_status})</AlertTitle>
           <AlertDescription>{lastDecision.note}</AlertDescription>
         </Alert>
       )}
       {initiative && (
         <Alert><Rocket /><AlertTitle>In delivery: {initiative.title}</AlertTitle>
-          <AlertDescription>Owner {initiative.owner}. <Link className="underline" href={`/delivery/${initiative.id}`}>Open milestones and impact</Link></AlertDescription></Alert>
+          <AlertDescription>Owner {initiative.owner}. <Link className="underline" href={`/delivery/${initiative.id}`}>View progress</Link></AlertDescription></Alert>
       )}
       {d.idea.status === "Approved" && !initiative && (
-        <Alert className="border-amber-200 bg-amber-50"><AlertTitle>Approved, owner assignment needed</AlertTitle>
-          <AlertDescription>An authorised approver assigns a lead owner from <Link className="underline" href="/delivery">Portfolio &amp; impact</Link>.</AlertDescription></Alert>
+        <Alert className="border-amber-200 bg-[#FFF4DA]"><AlertTitle>Approved. Next: assign an owner</AlertTitle>
+          <AlertDescription>An approver does this in <Link className="underline" href="/delivery">Initiatives &amp; impact</Link>.</AlertDescription></Alert>
       )}
 
       <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
         <div className="min-w-0 space-y-6">
           <Card>
             <CardHeader>
-              <CardTitle>Submission</CardTitle>
-              <CardDescription>The contributor&apos;s own words. Every revision is kept.</CardDescription>
+              <CardTitle>The idea</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4 text-sm">
               <Field label="Description">{d.idea.description}</Field>
-              {d.idea.expected_impact && <Field label="Expected impact (contributor claim)">{d.idea.expected_impact}</Field>}
+              {d.idea.expected_impact && <Field label="Expected impact">{d.idea.expected_impact}</Field>}
               {details.map(([k, v]) => <Field key={k} label={DETAIL_LABELS[k] ?? k}>{v}</Field>)}
               {d.revisions.length > 1 && (
                 <div>
@@ -146,7 +148,7 @@ export default function IdeaPage() {
           <IdeaLinksCard ideaId={d.idea.id} isReviewer={hasRole(user, "REV")} />
           <CommentsCard ideaId={d.idea.id} comments={d.comments} onPosted={load} />
         </div>
-        <div className="space-y-6">
+        <div className="space-y-6 lg:sticky lg:top-6 lg:self-start">
           <DecisionPanel detail={d} onChanged={setD} />
           <RouteCard detail={d} onChanged={setD} />
           <HistoryCard history={d.history} />
@@ -164,17 +166,25 @@ function Stepper({ status }: { status: IdeaStatus }) {
   const off = ["Rejected", "Parked", "Withdrawn", "Needs Revision"].includes(status)
   const idx = MAIN_PATH.indexOf(status)
   return (
-    <div className="flex flex-wrap items-center gap-1 text-[11px]">
-      {MAIN_PATH.map((s, n) => (
-        <div key={s} className="flex items-center gap-1">
-          <span className={cn("rounded-full border px-2 py-0.5",
-            n < idx && "border-emerald-200 bg-emerald-50 text-emerald-700",
-            n === idx && "border-primary bg-primary text-primary-foreground",
-            (n > idx || idx < 0) && "text-muted-foreground")}>{s}</span>
-          {n < MAIN_PATH.length - 1 && <span className="text-muted-foreground">›</span>}
-        </div>
-      ))}
-      {off && <Badge variant="outline" className="ml-2">{status}</Badge>}
+    <div className="bg-card -mx-4 overflow-x-auto border-y px-4 py-4 sm:mx-0 sm:rounded-xl sm:border sm:px-5">
+      <ol className="flex min-w-max items-center" aria-label="Progress">
+        {MAIN_PATH.map((s, n) => {
+          const done = idx >= 0 && n < idx, now = n === idx
+          return (
+            <li key={s} className="flex items-center" aria-current={now ? "step" : undefined}>
+              <span className="flex items-center gap-2">
+                <span className={cn("grid size-6 place-items-center rounded-full text-[11px] font-semibold",
+                  done && "bg-success text-white", now && "bg-brand text-navy ring-4 ring-orange-100", !done && !now && "bg-muted text-muted-foreground")}>
+                  {done ? <Check className="size-3.5" /> : n + 1}
+                </span>
+                <span className={cn("text-xs whitespace-nowrap", now ? "font-semibold" : "text-muted-foreground")}>{s}</span>
+              </span>
+              {n < MAIN_PATH.length - 1 && <span className={cn("mx-3 h-px w-8", done ? "bg-success" : "bg-border")} aria-hidden />}
+            </li>
+          )
+        })}
+        {off && <li className="ml-4"><StatusBadge status={status} /></li>}
+      </ol>
     </div>
   )
 }
@@ -212,10 +222,7 @@ function ReviseCard({ detail, coach, onDone }: { detail: IdeaDetail; coach: Coac
     <Card className={resubmit || coach ? "border-amber-300" : ""}>
       <CardHeader>
         <CardTitle className="flex items-center gap-2"><PenLine className="size-5" /> {resubmit ? "Revise and resubmit" : coach ? "Accept AI suggestions" : "Edit before review"}</CardTitle>
-        <CardDescription>
-          Saving creates revision {i.revision + 1}; revision {i.revision} stays in the history. The AI re-assesses the new revision.
-          {resubmit && " Earlier reviews are marked stale and reviewers re-confirm."}
-        </CardDescription>
+        <CardDescription>Saves as version {i.revision + 1}. The AI re-assesses it.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-5">
         {questions.length > 0 && (

@@ -78,3 +78,14 @@ def test_new_company_names_its_own_departments(client):
     assert a.put("/api/tenant/departments", json={"departments": []}).status_code == 422
     # the demo company is untouched
     assert "Ad Ops" not in client.get("/api/meta", headers=as_("u-omar")).json()["departments"]
+
+
+def test_new_priority_with_blank_id_is_accepted(client):
+    d = create(client).json()
+    import app.main as main
+    a = TestClient(main.app, headers=XRW)
+    a.post("/api/auth/accept", json={"token": d["invite_path"].split("token=")[1], "password": "Strong-Pass-12345"})
+    r = a.put("/api/company-profile", json={"name": "Acme", "industry": "Advertising (test)", "about": "A fictional test company.",
+                                            "strategic_priorities": [{"id": "", "label": "Faster launches"}]})
+    assert r.status_code == 200, r.text
+    assert r.json()["active"]["strategic_priorities"][0]["id"].startswith("priority-")

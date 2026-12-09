@@ -41,7 +41,7 @@ export function KickoffDialog({ idea, onCreated }: { idea: ApprovedIdea; onCreat
         <form onSubmit={submit} className="grid gap-4">
           <DialogHeader>
             <DialogTitle>Start delivery for {idea.id}</DialogTitle>
-            <DialogDescription>The lead owner then adds milestones, a baseline and a target before starting implementation.</DialogDescription>
+            <DialogDescription>The owner then plans milestones and targets.</DialogDescription>
           </DialogHeader>
           <div className="grid gap-2"><Label htmlFor="title">Initiative name</Label><Input id="title" name="title" defaultValue={idea.title ?? idea.id} required /></div>
           <div className="grid gap-2"><Label>Lead owner</Label>

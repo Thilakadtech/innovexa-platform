@@ -5,7 +5,10 @@ import { useSearchParams } from "next/navigation"
 
 import { IdeaTable } from "@/components/idea-table"
 import { Alert, AlertDescription } from "@/components/ui/alert"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Search } from "lucide-react"
+
+import { PageHeader } from "@/components/page-header"
+import { Card } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { apiFetch } from "@/lib/api"
@@ -44,48 +47,40 @@ function ExploreIdeas() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold">Explore ideas</h1>
-        <p className="text-muted-foreground text-sm">
-          Every submitted idea is discoverable company-wide, so you can build on others&apos; work. Sensitive ideas are
-          visible only to their contributor and authorised reviewers.
-        </p>
-      </div>
+      <PageHeader title="Explore ideas" sub="Build on what colleagues have shared." />
       {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
-      <Card>
-        <CardHeader className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <CardTitle>Ideas</CardTitle>
-            <CardDescription>{shown.length} found</CardDescription>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Input placeholder="Search title, description, contributor…" value={q} onChange={(e) => setQ(e.target.value)} className="w-64" />
-            <Select value={status} onValueChange={setStatus}>
-              <SelectTrigger className="w-44"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All statuses</SelectItem>
-                {meta?.statuses.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}
-              </SelectContent>
-            </Select>
-            <Select value={kind} onValueChange={setKind}>
-              <SelectTrigger className="w-48"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All idea types</SelectItem>
-                <SelectItem value="growth">All business-growth ideas</SelectItem>
-                {meta?.idea_types?.map((t) => <SelectItem key={t.key} value={t.key}>{t.label}</SelectItem>)}
-              </SelectContent>
-            </Select>
-            <Select value={dept} onValueChange={setDept}>
-              <SelectTrigger className="w-40"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All departments</SelectItem>
-                {meta?.departments.map((d) => <SelectItem key={d} value={d}>{d}</SelectItem>)}
-              </SelectContent>
-            </Select>
-          </div>
-        </CardHeader>
-        <CardContent><IdeaTable ideas={shown} showSubmitter /></CardContent>
-      </Card>
+      <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
+        <div className="relative flex-1 lg:max-w-sm">
+          <Search className="text-muted-foreground absolute top-1/2 left-3 size-4 -translate-y-1/2" />
+          <Input placeholder="Search ideas or people" aria-label="Search ideas" value={q} onChange={(e) => setQ(e.target.value)} className="pl-9" />
+        </div>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 lg:flex">
+          <Select value={status} onValueChange={setStatus}>
+            <SelectTrigger className="w-full lg:w-44" aria-label="Status"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All statuses</SelectItem>
+              {meta?.statuses.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}
+            </SelectContent>
+          </Select>
+          <Select value={kind} onValueChange={setKind}>
+            <SelectTrigger className="w-full lg:w-48" aria-label="Idea type"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All types</SelectItem>
+              <SelectItem value="growth">Business growth</SelectItem>
+              {meta?.idea_types?.map((t) => <SelectItem key={t.key} value={t.key}>{t.label}</SelectItem>)}
+            </SelectContent>
+          </Select>
+          <Select value={dept} onValueChange={setDept}>
+            <SelectTrigger className="w-full lg:w-44" aria-label="Department"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All departments</SelectItem>
+              {meta?.departments.map((d) => <SelectItem key={d} value={d}>{d}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </div>
+        <span className="text-muted-foreground text-sm lg:ml-auto">{shown.length} ideas</span>
+      </div>
+      <Card className="py-0"><IdeaTable ideas={shown} showSubmitter empty="No ideas match these filters." /></Card>
     </div>
   )
 }

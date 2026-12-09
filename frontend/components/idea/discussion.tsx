@@ -64,7 +64,7 @@ export function HistoryCard({ history }: { history: HistoryEvent[] }) {
           {[...history].reverse().map((h) => (
             <li key={h.id} className="relative">
               <span className={cn("absolute -left-[25px] top-1 grid size-3 place-items-center rounded-full border-2 border-background",
-                h.kind === "evaluated" ? "bg-indigo-400" : h.kind === "status_changed" ? "bg-primary" : "bg-slate-400")} />
+                h.kind === "evaluated" ? "bg-blue-400" : h.kind === "status_changed" ? "bg-primary" : "bg-slate-400")} />
               <div className="text-xs text-muted-foreground">{fmtDate(h.created_at)} · rev {h.revision}</div>
               <div className="text-sm">
                 <span className="font-medium">{KIND_LABEL[h.kind] ?? h.kind}</span>

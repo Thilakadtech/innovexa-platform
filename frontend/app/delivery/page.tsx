@@ -1,4 +1,5 @@
 "use client";
+import { PageHeader } from "@/components/page-header";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -6,7 +7,6 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Alert, AlertDescription } from "@/components/ui/alert";
 import { RealisationChart } from "@/components/delivery/charts";
 import { HEALTH, HealthBadge } from "@/components/delivery/health-badge";
 import { KickoffDialog } from "@/components/delivery/kickoff-dialog";
@@ -30,8 +30,7 @@ function DataQualityCard() {
       <CardHeader>
         <CardTitle>Data quality</CardTitle>
         <CardDescription>
-          {dq.issues.length ? `${dq.issues.length} items make these numbers less reliable.` : "No gaps found."} Verification is
-          flagged as overdue after {dq.thresholds.overdue_verification_days} days ({dq.thresholds.status}).
+          {dq.issues.length ? `${dq.issues.length} gaps make these numbers less reliable.` : "No gaps found."}
         </CardDescription>
       </CardHeader>
       {dq.issues.length > 0 && (
@@ -39,9 +38,13 @@ function DataQualityCard() {
           <div className="flex flex-wrap gap-2">
             {Object.entries(dq.counts).map(([kind, n]) => <Badge key={kind} variant="outline">{DQ_LABELS[kind] ?? kind}: {n}</Badge>)}
           </div>
-          <ul className="text-muted-foreground max-h-48 list-disc space-y-0.5 overflow-auto pl-5 text-xs">
-            {dq.issues.map((x, n) => <li key={n}><span className="text-foreground">{DQ_LABELS[x.kind] ?? x.kind}</span> · {x.ref} · {x.detail}</li>)}
-          </ul>
+          <details className="group">
+            <summary className="text-navy cursor-pointer text-sm font-medium hover:underline">Show details</summary>
+            <ul className="text-muted-foreground mt-2 max-h-48 list-disc space-y-0.5 overflow-auto pl-5 text-xs">
+              {dq.issues.map((x, n) => <li key={n}><span className="text-foreground">{DQ_LABELS[x.kind] ?? x.kind}</span> · {x.ref} · {x.detail}</li>)}
+            </ul>
+            <p className="text-muted-foreground mt-2 text-xs">Verification counts as overdue after {dq.thresholds.overdue_verification_days} days ({dq.thresholds.status}).</p>
+          </details>
         </CardContent>
       )}
     </Card>
@@ -71,14 +74,7 @@ export default function PortfolioPage() {
 
   return (
     <div className="grid gap-4">
-      <div>
-        <h1 className="text-2xl font-semibold">Portfolio &amp; impact</h1>
-        <p className="text-sm text-muted-foreground">Pipeline, decisions, delivery and verified results for the ideas you are permitted to see. As of {fmtDate(data.as_of)}.</p>
-      </div>
-      <Alert className="border-sky-200 bg-sky-50 py-2"><AlertDescription className="text-xs">
-        {data.simulation_label ?? "Live data."} Hours saved are capacity released, not cash.
-        {data.meta && <> {data.meta.tenant} · refreshed {new Date(data.meta.generated_at).toLocaleString()} · {data.meta.scope}</>}
-      </AlertDescription></Alert>
+      <PageHeader className="mb-2" title="Initiatives & impact" sub={`As of ${fmtDate(data.as_of)}${data.simulation_label ? ` · ${data.simulation_label}` : ""}`} />
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Stat label="Decision turnaround (median)" value={k.decision_turnaround_days_median == null ? "–" : `${k.decision_turnaround_days_median} days`} note={data.kpi_basis?.decision_turnaround ?? `submission to first decision, ${k.decisions_count} decisions`} />
@@ -100,15 +96,15 @@ export default function PortfolioPage() {
       </Card>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <ImpactCard title="Verified impact" desc="Accepted by an independent verifier. Grouped by metric, unit and period; never mixed." rows={data.verified_impact} tone="text-emerald-700" />
-        <ImpactCard title="Unverified (awaiting verification)" desc="Reported by owners, not yet checked. Excluded from verified totals." rows={data.unverified_impact} tone="text-amber-700" />
+        <ImpactCard title="Verified impact" desc="Accepted by an independent verifier. Grouped by metric, unit and period; never mixed." rows={data.verified_impact} tone="text-success" />
+        <ImpactCard title="Unverified (awaiting verification)" desc="Reported by owners, not yet checked. Excluded from verified totals." rows={data.unverified_impact} tone="text-warning" />
       </div>
 
       <div className="grid gap-4 lg:grid-cols-[1.4fr_1fr]">
         <Card>
           <CardHeader>
             <CardTitle>Verified target attainment</CardTitle>
-            <CardDescription>Average of each initiative&apos;s verified improvement ÷ planned improvement. 100% means on target.</CardDescription>
+            <CardDescription>Verified vs planned improvement. 100% = on target.</CardDescription>
           </CardHeader>
           <CardContent><RealisationChart items={data.initiatives} onSelect={open} /></CardContent>
         </Card>
@@ -158,7 +154,7 @@ export default function PortfolioPage() {
                       <Progress value={m.progress_pct} className="h-2" />
                       <div className="mt-1 text-xs text-muted-foreground">{m.done}/{m.total} done{m.overdue ? <span className="text-destructive"> · {m.overdue} overdue</span> : null}</div>
                     </TableCell>
-                    <TableCell className="text-right tabular-nums">{pct(i.avg_verified_attainment_pct)}{i.awaiting_verification ? <div className="text-xs text-amber-700">{i.awaiting_verification} awaiting</div> : null}</TableCell>
+                    <TableCell className="text-right tabular-nums">{pct(i.avg_verified_attainment_pct)}{i.awaiting_verification ? <div className="text-xs text-warning">{i.awaiting_verification} awaiting</div> : null}</TableCell>
                   </TableRow>
                 );
               })}
@@ -196,7 +192,7 @@ function Stat({ label, value, note }: { label: string; value: string; note: Reac
       <CardContent className="pt-6">
         <div className="text-xs text-muted-foreground">{label}</div>
         <div className="mt-1 text-2xl font-semibold">{value}</div>
-        <div className="mt-1 text-xs text-muted-foreground">{note}</div>
+        <div className="mt-1 line-clamp-2 text-xs text-muted-foreground" title={typeof note === "string" ? note : undefined}>{note}</div>
       </CardContent>
     </Card>
   );

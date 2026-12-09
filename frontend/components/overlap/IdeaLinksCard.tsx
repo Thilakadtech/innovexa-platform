@@ -46,7 +46,7 @@ export function IdeaLinksCard({ ideaId, isReviewer }: { ideaId: string; isReview
             <Link className="font-medium underline" href={`/ideas/${l.idea_id}`}>{l.idea_id}</Link>
             {l.relation && <Badge variant="outline">{TYPE[l.relation] ?? l.relation}</Badge>}
             {l.status === "confirmed"
-              ? <span className="text-xs text-emerald-700">Linked, confirmed by {l.confirmed_by}</span>
+              ? <span className="text-xs text-success">Linked, confirmed by {l.confirmed_by}</span>
               : <span className="text-xs text-amber-700">Link requested by {l.created_by}</span>}
             {l.status === "requested" && isReviewer && <Button size="sm" variant="outline" onClick={() => act(overlapApi.confirm(l.link_id))}>Confirm link</Button>}
           </div>

@@ -7,7 +7,8 @@ import { Send, Sparkles } from "lucide-react"
 import { EMPTY_IDEA, IdeaForm, ideaPayload, ideaValid, type IdeaFields } from "@/components/idea/idea-form"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
+import { PageHeader } from "@/components/page-header"
+import { Card, CardContent, CardFooter } from "@/components/ui/card"
 import { apiFetch } from "@/lib/api"
 import type { IdeaDetail } from "@/lib/types"
 
@@ -30,20 +31,14 @@ export default function SubmitPage() {
   }
 
   return (
-    <div className="mx-auto max-w-2xl space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold">Submit an idea</h1>
-        <p className="text-muted-foreground text-sm">New products, revenue, technology, process or workplace improvements: anything that could help the company.</p>
-      </div>
+    <div className="mx-auto max-w-3xl">
+      <PageHeader title="Submit an idea" sub="Describe the problem and your idea in plain words. The AI helps you sharpen it afterwards." />
       <Card>
-        <CardHeader>
-          <CardTitle>Your idea</CardTitle>
-          <CardDescription className="flex items-center gap-1"><Sparkles className="size-3.5" /> After you submit, the AI coach suggests a sharper title, problem and solution you can accept or ignore. Your original words are always kept.</CardDescription>
-        </CardHeader>
         <CardContent><IdeaForm value={value} onChange={setValue} /></CardContent>
-        <CardFooter className="flex-col items-stretch gap-3">
+        <CardFooter className="flex-col items-stretch gap-3 border-t pt-6 sm:flex-row sm:items-center sm:justify-between">
+          <span className="text-muted-foreground flex items-center gap-1.5 text-xs"><Sparkles className="size-3.5" /> Your original words are always kept.</span>
           {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
-          <Button onClick={submit} disabled={!ideaValid(value) || busy} className="self-end"><Send /> {busy ? "Submitting…" : "Submit idea"}</Button>
+          <Button size="lg" onClick={submit} disabled={!ideaValid(value) || busy}><Send /> {busy ? "Submitting…" : "Submit idea"}</Button>
         </CardFooter>
       </Card>
     </div>

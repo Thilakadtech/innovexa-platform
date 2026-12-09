@@ -220,7 +220,7 @@ function AiSettings() {
                 <TableRow key={x.name}>
                   <TableCell className="font-medium">{x.label}</TableCell>
                   <TableCell>{x.configured
-                    ? <Badge variant="outline" className="border-emerald-200 text-success"><CheckCircle2 /> Ready</Badge>
+                    ? <Badge variant="outline" className="border-green-200 text-success"><CheckCircle2 /> Ready</Badge>
                     : <Badge variant="neutral"><CircleDashed /> No key</Badge>}</TableCell>
                   <TableCell className="font-mono text-xs">{x.key_env ?? "–"}</TableCell>
                   <TableCell className="font-mono text-xs">{x.default_model || "set OPENAI_MODEL"}</TableCell>

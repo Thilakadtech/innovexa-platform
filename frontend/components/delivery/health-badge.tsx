@@ -7,7 +7,7 @@ export const HEALTH: Record<Health, { label: string; icon: string; dot: string }
   at_risk: { label: "At risk", icon: "!", dot: "bg-[#fbb315]" },
   blocked: { label: "Blocked", icon: "■", dot: "bg-[#dc3c3d]" },
   not_started: { label: "Not started", icon: "○", dot: "bg-muted-foreground" },
-  completed: { label: "Completed", icon: "★", dot: "bg-primary" },
+  completed: { label: "Completed", icon: "★", dot: "bg-success" },
 };
 
 export function HealthBadge({ health }: { health: Health }) {

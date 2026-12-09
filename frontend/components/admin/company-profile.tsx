@@ -47,7 +47,7 @@ export function CompanyProfileCard({ editable = false }: { editable?: boolean })
         ...draft, note: note || null,
         domains: domains.split(",").map((d) => d.trim()).filter(Boolean),
         products_services: draft.products_services.filter((x) => x.name.trim()),
-        strategic_priorities: draft.strategic_priorities.filter((x) => x.label.trim()),
+        strategic_priorities: draft.strategic_priorities.filter((x) => x.label.trim()).map((x) => ({ ...x, id: x.id || null })),
       }
       const v = await apiFetch<CompanyProfileView>("/api/company-profile", { method: "PUT", body: JSON.stringify(body) })
       load(v)

@@ -85,7 +85,7 @@ function AcceptInvite() {
 
 export default function AcceptPage() {
   return (
-    <div className="grid min-h-screen place-items-center bg-gradient-to-b from-indigo-50 to-background px-4 py-10">
+    <div className="grid min-h-screen place-items-center bg-gradient-to-b from-blue-50 to-background px-4 py-10">
       <div className="flex w-full max-w-md flex-col items-center gap-4">
         <div className="flex items-center gap-2">
           <div className="bg-primary text-primary-foreground grid size-9 place-items-center rounded-xl"><Lightbulb className="size-4" /></div>

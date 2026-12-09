@@ -91,6 +91,11 @@ class PriorityItem(BaseModel):
     label: str = Field(min_length=1, max_length=80)
     detail: Optional[str] = Field(default=None, max_length=300)
 
+    @field_validator("id", mode="before")
+    @classmethod
+    def _blank_id_is_new(cls, v):
+        return v or None  # a new priority arrives with an empty id; the server numbers it
+
 
 class CompanyProfileIn(BaseModel):
     """Admin edit of the company context the AI judges ideas against. Creates a new version."""

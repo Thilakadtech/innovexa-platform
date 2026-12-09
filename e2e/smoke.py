@@ -1,95 +1,165 @@
-"""Browser smoke test (Playwright for Python): demo picker, password sign-in, setup checklist,
-invitation, tenant isolation, one-time invite link. Needs a fresh demo database plus a pending tenant:
-  python -m app.cli create-tenant --id t-acme --name "Acme Test (fictional)"
-  python -m app.cli create-user --tenant t-acme --id u-asha --name "Asha Admin" --email asha@acme.example --department "IT Admin" --roles ADM
-  python -m app.cli set-password --email asha@acme.example   (use Acme-Test-Pass-2026)
-then start the backend (8000) and frontend (3000) and run:  pip install playwright; playwright install chromium; python e2e/smoke.py
-"""
-import re, sys
-from playwright.sync_api import sync_playwright, expect
+"""Browser end-to-end test (Playwright for Python) of the whole company journey, with fictional data:
+platform admin creates a company -> its admin accepts the invite -> departments, profile and policy ->
+invites a reviewer, an approver and an employee -> launch -> employee submits an idea -> reviewer sees it
+-> the demo company never sees it. Also checks the phone layout.
 
+Needs a database with DEMO_MODE=true (for the platform demo identity), backend on 8000, frontend on 3000:
+  pip install playwright; playwright install chromium; python e2e/smoke.py
+Env: E2E_WEB (default http://localhost:3000), E2E_CHROME (path to a Chrome binary), E2E_SCREENS (folder).
+"""
 import os
+import re
+import sys
+import time
+
+from playwright.sync_api import expect, sync_playwright
+
 B = os.getenv("E2E_WEB", "http://localhost:3000")
-OUT = os.getenv("E2E_SCREENS", "e2e-screens"); os.makedirs(OUT, exist_ok=True)
-fails = []
+OUT = os.getenv("E2E_SCREENS", "e2e-screens")
+os.makedirs(OUT, exist_ok=True)
+SUFFIX = str(int(time.time()))[-5:]
+CO = f"Northwind Media {SUFFIX} (fictional)"
+DOMAIN = f"nw{SUFFIX}.example"
+PW = "Northwind-Pass-2026"
+fails: list[str] = []
+state: dict = {}
+
 
 def check(name, fn):
     try:
-        fn(); print("PASS", name)
-    except Exception as e:
-        print("FAIL", name, "-", str(e).splitlines()[0][:300]); fails.append(name)
+        fn()
+        print("PASS", name)
+    except Exception as e:  # noqa: BLE001
+        print("FAIL", name, "-", " / ".join(str(e).splitlines()[:6])[:600])
+        fails.append(name)
+
 
 with sync_playwright() as p:
     br = p.chromium.launch(**({"executable_path": os.environ["E2E_CHROME"]} if os.getenv("E2E_CHROME") else {}))
-    ctx = br.new_context(viewport={"width": 1360, "height": 900})
-    pg = ctx.new_page()
 
-    def demo():
+    def new_page(w=1440, h=900):
+        return br.new_context(viewport={"width": w, "height": h}).new_page()
+
+    def demo_sign_in(pg, name):
         pg.goto(B + "/")
-        expect(pg.get_by_text("Or try a demo user")).to_be_visible(timeout=15000)
-        pg.screenshot(path=f"{OUT}/01-sign-in.png", full_page=True)
-        pg.get_by_role("button", name=re.compile("Anita Desai")).click()
-        pg.wait_for_url(re.compile("/manager"), timeout=15000)
-        expect(pg.get_by_text("Demo mode: you picked a demo identity")).to_be_visible(timeout=10000)
-        expect(pg.get_by_text("Corvanta Technologies (fictional demo)")).to_be_visible()
-        pg.screenshot(path=f"{OUT}/02-demo-review-queue.png")
-    check("demo picker signs in, banner and tenant shown", demo)
+        pg.get_by_role("button", name=re.compile(name)).first.click(timeout=20000)
 
-    def signout_and_password():
-        pg.get_by_title("Switch user").click()
-        pg.wait_for_url(B + "/", timeout=10000)
-        pg.get_by_label("Email").fill("asha@acme.example")
-        pg.get_by_label("Password").fill("Wrong-Password-1")
-        pg.get_by_role("button", name="Sign in", exact=True).click()
-        expect(pg.locator("form [role=alert]")).to_contain_text("incorrect", timeout=10000)
-        pg.get_by_label("Password").fill("Acme-Test-Pass-2026")
-        pg.get_by_role("button", name="Sign in", exact=True).click()
-        pg.wait_for_url(re.compile("/settings"), timeout=15000)
-        expect(pg.get_by_text("Being set up")).to_be_visible(timeout=10000)
-        pg.screenshot(path=f"{OUT}/03-setup-checklist.png", full_page=True)
-    check("password sign-in, wrong password rejected, setup checklist", signout_and_password)
+    def accept(url):
+        pg = new_page()
+        pg.goto(url)
+        pg.get_by_label("New password").fill(PW)
+        pg.get_by_label("Repeat password").fill(PW)
+        pg.get_by_role("button", name="Set password and sign in").click()
+        pg.wait_for_timeout(2500)
+        return pg
 
-    invite = {}
-    def invite_person():
-        pg.get_by_role("tab", name="People").click()
-        pg.get_by_label("Full name").fill("Ravi Reviewer")
-        pg.get_by_label("Work email").fill("ravi@acme.example")
-        pg.get_by_role("combobox").first.click()
-        pg.get_by_role("option", name="QA", exact=True).click()
-        pg.get_by_label("Reviewer").check()
-        pg.get_by_role("button", name="Create invitation").click()
-        box = pg.locator("input[readonly]")
-        expect(box).to_have_value(re.compile("/accept\\?token="), timeout=10000)
-        invite["url"] = box.input_value()
-        expect(pg.get_by_role("cell", name=re.compile("Ravi Reviewer"))).to_be_visible()
-        pg.screenshot(path=f"{OUT}/04-people-invite.png", full_page=True)
-    check("admin invites a reviewer and gets a one-time link", invite_person)
+    plat = new_page()
+
+    def create_company():
+        demo_sign_in(plat, "Platform Admin")
+        plat.wait_for_url(re.compile("/platform"), timeout=15000)
+        expect(plat.get_by_role("link", name="Review queue")).to_have_count(0)  # no tenant menus
+        plat.get_by_role("button", name="New company").click()
+        plat.get_by_label("Company name").fill(CO)
+        plat.get_by_label("Admin name").fill("Nora Admin")
+        plat.get_by_label("Admin email").fill(f"nora@{DOMAIN}")
+        plat.get_by_role("button", name="Create company").click()
+        link = plat.get_by_label("Invitation link")
+        expect(link).to_have_value(re.compile(r"/accept\?token="), timeout=10000)
+        state["admin_url"] = link.input_value()
+        expect(plat.get_by_text(CO).first).to_be_visible()
+        plat.screenshot(path=f"{OUT}/01-platform-companies.png")
+    check("platform admin creates a company and its first admin", create_company)
+
+    def admin_setup():
+        adm = state["adm"] = accept(state["admin_url"])
+        adm.goto(B + "/settings?tab=setup")
+        expect(adm.get_by_text("Being set up")).to_be_visible(timeout=10000)
+        expect(adm.get_by_role("button", name="Launch workspace")).to_be_disabled()
+        adm.goto(B + "/settings?tab=company")
+        adm.get_by_label("New department").fill("Ad Operations, Data Science, Sales")
+        adm.get_by_role("button", name="Add", exact=True).click()
+        adm.get_by_role("button", name="Save departments").click()
+        expect(adm.get_by_text("Saved", exact=True)).to_be_visible(timeout=10000)
+        adm.get_by_label("Industry").fill("Digital advertising (test)")
+        adm.get_by_label("What the company does").fill("Fictional test company that runs ad campaigns for clients.")
+        adm.get_by_role("button", name="Add priority").click()
+        adm.get_by_label("Priority", exact=True).first.fill("Faster campaign launches")
+        adm.get_by_role("button", name="Save new version").click()
+        expect(adm.get_by_text(re.compile("Saved as version"))).to_be_visible(timeout=10000)
+        adm.goto(B + "/settings?tab=policy")
+        adm.get_by_label("Threshold (INR)").fill("75000")
+        adm.get_by_role("button", name="Save new version").click()
+        expect(adm.get_by_text(re.compile("Version 2 is active"))).to_be_visible(timeout=10000)
+    check("company admin accepts, adds departments, profile and policy", admin_setup)
+
+    def invite_people():
+        adm = state["adm"]
+        adm.goto(B + "/settings?tab=people")
+        for name, email, role in [("Ravi Reviewer", "ravi", "Reviewer"), ("Dev Head", "dev", "Department head"),
+                                  ("Emma Employee", "emma", None)]:
+            adm.get_by_role("button", name="Invite person").click()
+            adm.get_by_label("Full name").fill(name)
+            adm.get_by_label("Work email").fill(f"{email}@{DOMAIN}")
+            adm.get_by_role("combobox", name="Department").click()
+            adm.get_by_role("option", name="Ad Operations").click()
+            if role:
+                adm.get_by_role("checkbox", name=re.compile("^" + role)).check()
+            adm.get_by_role("button", name="Create invitation").click()
+            expect(adm.get_by_text(f"Invitation link for {name}")).to_be_visible(timeout=10000)  # not the previous link
+            state[email] = adm.get_by_label("Invitation link").input_value()
+        expect(adm.get_by_text("4 people")).to_be_visible()
+        adm.screenshot(path=f"{OUT}/02-people-roles.png", full_page=True)
+    check("admin invites a reviewer, an approver and an employee with roles", invite_people)
+
+    def launch():
+        adm = state["adm"]
+        adm.goto(B + "/settings?tab=setup")
+        btn = adm.get_by_role("button", name="Launch workspace")
+        expect(btn).to_be_enabled(timeout=10000)
+        adm.screenshot(path=f"{OUT}/03-setup-ready.png", full_page=True)
+        btn.click()
+        expect(adm.get_by_text("Live", exact=True)).to_be_visible(timeout=10000)
+    check("setup checklist completes and the workspace launches", launch)
+
+    def employee_submits():
+        emp = accept(state["emma"])
+        emp.goto(B + "/submit")
+        emp.get_by_label(re.compile("Describe your idea")).fill(
+            "Auto-pause ad campaigns when a client's budget is nearly spent, so we stop overspending.")
+        emp.get_by_role("button", name="Submit idea").click()
+        emp.wait_for_url(re.compile(r"/ideas/IDEA-\d+"), timeout=15000)
+        state["idea"] = emp.url.split("/ideas/")[1].split("?")[0]
+        expect(emp.get_by_role("link", name="Review queue")).to_have_count(0)  # no review menu for employees
+        emp.screenshot(path=f"{OUT}/04-idea-submitted.png", full_page=True)
+    check("employee signs in and submits an idea", employee_submits)
+
+    def reviewer_sees_it():
+        rev = accept(state["ravi"])
+        rev.goto(B + "/manager")
+        expect(rev.get_by_text(state["idea"]).first).to_be_visible(timeout=15000)
+        rev.screenshot(path=f"{OUT}/05-review-queue.png", full_page=True)
+    check("reviewer finds the new idea in the review queue", reviewer_sees_it)
 
     def isolation():
+        pg = new_page()
+        demo_sign_in(pg, "Anita Desai")
+        pg.wait_for_url(re.compile("/home"), timeout=15000)
         pg.goto(B + "/ideas")
         pg.wait_for_timeout(2500)
-        assert "IDEA-001" not in pg.content(), "demo tenant idea visible to another tenant"
-        assert "Corvanta" not in pg.inner_text("main"), "demo tenant content visible"
-    check("another company's ideas are not visible", isolation)
+        assert "Auto-pause ad campaigns" not in pg.content(), "another company's idea is visible"
+    check("the demo company cannot see the new company's idea", isolation)
 
-    def accept():
-        c2 = br.new_context(viewport={"width": 1100, "height": 800})
-        p2 = c2.new_page()
-        p2.goto(invite["url"])
-        expect(p2.get_by_text("Join Acme Test (fictional)")).to_be_visible(timeout=15000)
-        p2.screenshot(path=f"{OUT}/05-accept-invite.png")
-        p2.get_by_label("New password").fill("Ravi-Strong-Pass-77")
-        p2.get_by_label("Repeat password").fill("Ravi-Strong-Pass-77")
-        p2.get_by_role("button", name="Set password and sign in").click()
-        p2.wait_for_url(re.compile("/manager|/$"), timeout=15000)
-        # workspace not launched: a reviewer is refused by the server and returned to sign-in
-        p2.wait_for_timeout(2500)
-        r = p2.request.get(os.getenv("E2E_API", "http://localhost:8000") + "/api/me")
-        assert r.status == 403 and "being set up" in r.text(), (r.status, r.text())
-        p2.goto(invite["url"])
-        expect(p2.get_by_text("not valid or has expired")).to_be_visible(timeout=10000)
-        c2.close()
-    check("invite accepted once; unlaunched workspace closed to non-admins", accept)
+    def phone():
+        pg = new_page(390, 844)
+        demo_sign_in(pg, "Rahul")
+        pg.wait_for_url(re.compile("/home"), timeout=15000)
+        pg.get_by_role("button", name="Open menu").click()
+        expect(pg.get_by_role("link", name="My ideas")).to_be_visible()
+        pg.screenshot(path=f"{OUT}/06-phone-menu.png")
+        w = pg.evaluate("document.documentElement.scrollWidth")
+        assert w <= 390, f"page scrolls sideways on a phone ({w}px)"
+    check("phone layout: menu opens and nothing scrolls sideways", phone)
 
     br.close()
 print("FAILED:", fails if fails else "none")

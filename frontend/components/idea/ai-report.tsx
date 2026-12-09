@@ -57,8 +57,8 @@ export function AIReportCard({ evaluation, evaluations, ideaId, canRerun, canAcc
       <CardHeader>
         <CardTitle className="flex items-center gap-2"><Bot className="text-primary size-5" /> AI assessment</CardTitle>
         <CardDescription>
-          Decision support only: the AI cannot approve, spend or assign.{" "}
-          {ev && ev.status === "done" && <>Assessment #{ev.id} · revision {ev.revision} · {providerLabel(ev.provider, ev.model)} · {ev.rubric_version} · {ev.prompt_version}{ev.profile_version ? ` · company profile v${ev.profile_version}` : ""} · {fmtDate(ev.completed_at ?? ev.created_at)}</>}
+          Advice only. People decide.{" "}
+          {ev && ev.status === "done" && <span title={`Assessment #${ev.id} · ${ev.rubric_version} · ${ev.prompt_version}${ev.profile_version ? ` · company profile v${ev.profile_version}` : ""}`}>{providerLabel(ev.provider, ev.model)} · v{ev.revision} · {fmtDate(ev.completed_at ?? ev.created_at)}</span>}
         </CardDescription>
         {canRerun && <CardAction><RerunControl ideaId={ideaId} onDone={() => { setSelectedId(null); onChanged() }} /></CardAction>}
       </CardHeader>
@@ -75,7 +75,7 @@ export function AIReportCard({ evaluation, evaluations, ideaId, canRerun, canAcc
           <Alert className="border-amber-200 bg-amber-50"><AlertTriangle /><AlertTitle>Fallback used: not a live model result</AlertTitle><AlertDescription>{ev.error}</AlertDescription></Alert>
         )}
         {ev?.status === "done" && ev.provider === "offline" && !ev.error && (
-          <p className="text-muted-foreground text-xs">Produced by the offline rubric (keyword rules, no language model). Configure Gemini or another provider for a live AI assessment.</p>
+          <p className="text-muted-foreground text-xs">Offline rubric (no AI model configured).</p>
         )}
         {rep && ev && imp && (
           <>
@@ -132,12 +132,12 @@ export function AIReportCard({ evaluation, evaluations, ideaId, canRerun, canAcc
                   </div>
                 </div>
               ))}
-              <p className="text-muted-foreground text-[11px]">Score = Σ weight × rating ÷ 5, computed by Innovexa (not the model), only when every criterion is rated. Unknown means missing evidence, not a low rating. No automatic approval cutoff.</p>
+              <p className="text-muted-foreground text-[11px]">Weighted score out of 100, shown only when every criterion is rated. Unknown means missing evidence, not a low rating.</p>
             </div>
 
             {rep.business_case && (
-              <div className="space-y-3 rounded-lg border border-emerald-200 bg-emerald-50/40 p-4">
-                <h4 className="flex items-center gap-1.5 text-sm font-semibold"><Briefcase className="size-4 text-emerald-700" /> Business case (AI draft, unverified)</h4>
+              <div className="space-y-3 rounded-lg border border-green-200 bg-green-50/40 p-4">
+                <h4 className="flex items-center gap-1.5 text-sm font-semibold"><Briefcase className="size-4 text-success" /> Business case (AI draft, unverified)</h4>
                 <dl className="grid gap-2 text-sm sm:grid-cols-[170px_1fr]">
                   <dt className="text-muted-foreground">Target customer</dt><dd>{rep.business_case.target_customer}</dd>
                   <dt className="text-muted-foreground">Market opportunity</dt><dd>{rep.business_case.market_opportunity}</dd>
@@ -169,7 +169,7 @@ export function AIReportCard({ evaluation, evaluations, ideaId, canRerun, canAcc
 
             <Separator />
 
-            <div className="space-y-3 rounded-lg border border-indigo-200 bg-indigo-50/40 p-4">
+            <div className="space-y-3 rounded-lg border border-blue-200 bg-blue-50/40 p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h4 className="flex items-center gap-1.5 text-sm font-semibold"><Sparkles className="text-primary size-4" /> AI coach suggestions</h4>
                 {canAccept && (
@@ -184,10 +184,14 @@ export function AIReportCard({ evaluation, evaluations, ideaId, canRerun, canAcc
                 <dt className="text-muted-foreground">Solution</dt><dd>{imp.suggested_solution}</dd>
                 <dt className="text-muted-foreground">MVP</dt><dd>{imp.mvp_scope}</dd>
               </dl>
-              <p className="text-muted-foreground text-[11px]">Nothing is overwritten automatically. Accepting opens an editable new revision; the original stays in the history.</p>
+              <p className="text-muted-foreground text-[11px]">Accepting opens an editable new version; your original is kept.</p>
             </div>
 
-            <div className="grid gap-6 md:grid-cols-2">
+            <details className="group rounded-lg border">
+            <summary className="hover:bg-muted/50 flex cursor-pointer list-none items-center justify-between rounded-lg px-4 py-3 text-sm font-semibold">
+              Measures, risks and assumptions <span className="text-muted-foreground text-xs font-normal group-open:hidden">Show</span><span className="text-muted-foreground hidden text-xs font-normal group-open:inline">Hide</span>
+            </summary>
+            <div className="grid gap-6 border-t p-4 md:grid-cols-2">
               <Section icon={Target} title="Success measures"><List items={imp.success_metrics} /></Section>
               {imp.clarifying_questions.length > 0 && (
                 <Section icon={HelpCircle} title="Questions for the contributor"><List items={imp.clarifying_questions} /></Section>
@@ -203,9 +207,10 @@ export function AIReportCard({ evaluation, evaluations, ideaId, canRerun, canAcc
               {imp.edge_cases.length > 0 && <Section icon={AlertTriangle} title="Edge cases"><List items={imp.edge_cases} /></Section>}
               <Section icon={Lightbulb} title="Uncertainty"><p className="text-sm">{rep.uncertainty}</p></Section>
             </div>
+            </details>
 
             <div className="bg-accent/60 rounded-lg p-4 text-sm">
-              <span className="font-semibold">Suggested next action for the reviewer: </span>{rep.recommended_next_step}
+              <span className="font-semibold">Suggested next step: </span>{rep.recommended_next_step}
             </div>
           </>
         )}

@@ -55,7 +55,7 @@ export function DecisionPanel({ detail, onChanged }: { detail: IdeaDetail; onCha
     <Card className="border-primary/30">
       <CardHeader>
         <CardTitle className="flex items-center gap-2"><ShieldCheck className="text-primary size-5" /> {decision ? "Decision" : "Actions"}</CardTitle>
-        <CardDescription>Only people approve, reject, park or request revisions. The AI score triggers nothing.</CardDescription>
+        <CardDescription>Decisions are made by people, never by the AI score.</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-2">
         {acts.map((a) => {

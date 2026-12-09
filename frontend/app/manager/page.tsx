@@ -3,13 +3,15 @@
 import { useEffect, useMemo, useState } from "react"
 
 import { IdeaTable } from "@/components/idea-table"
-import { useSession } from "@/components/use-session"
 import { Alert, AlertDescription } from "@/components/ui/alert"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Search } from "lucide-react"
+
+import { PageHeader } from "@/components/page-header"
+import { Card } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { apiFetch } from "@/lib/api"
-import { inr, providerLabel } from "@/lib/format"
+import { providerLabel } from "@/lib/format"
 import type { IdeaSummary, Meta } from "@/lib/types"
 
 const TABS: { key: string; label: string; filter: (i: IdeaSummary) => boolean }[] = [
@@ -22,7 +24,6 @@ const TABS: { key: string; label: string; filter: (i: IdeaSummary) => boolean }[
 ]
 
 export default function ReviewQueue() {
-  const { user } = useSession()
   const [ideas, setIdeas] = useState<IdeaSummary[]>([])
   const [meta, setMeta] = useState<Meta | null>(null)
   const [tab, setTab] = useState("mine")
@@ -50,37 +51,31 @@ export default function ReviewQueue() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold">Review queue</h1>
-        <p className="text-muted-foreground text-sm">
-          {user?.name}: ideas waiting on your role come first. The AI prepares evidence; people decide.
-          {engine && <> Evaluating with <span className="font-medium">{providerLabel(engine.name, meta?.ai.default_model ?? engine.default_model)}</span>.</>}
-          {meta && <> Approval policy v{meta.policy.version}: department heads approve up to {inr(meta.policy.threshold_inr)}.</>}
-        </p>
-      </div>
+      <PageHeader title="Review queue" sub={engine ? `AI: ${providerLabel(engine.name, meta?.ai.default_model ?? engine.default_model)}${meta ? ` · Policy v${meta.policy.version}` : ""}` : undefined} />
       {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
-      <div className="grid gap-4 sm:grid-cols-4">
-        {TABS.slice(0, 4).map((t) => (
-          <Card key={t.key} className="cursor-pointer gap-1 py-4" onClick={() => setTab(t.key)}>
-            <CardHeader className="px-4"><CardDescription>{t.label}</CardDescription></CardHeader>
-            <CardContent className="px-4 text-2xl font-semibold">{count(t.filter)}</CardContent>
-          </Card>
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {TABS.slice(0, 4).map((t, n) => (
+          <button key={t.key} type="button" onClick={() => setTab(t.key)} aria-pressed={tab === t.key}
+            className={`bg-card focus-visible:ring-ring cursor-pointer rounded-xl border p-4 text-left shadow-xs transition-colors focus-visible:ring-2 focus-visible:outline-none sm:p-5 ${tab === t.key ? "border-orange-300 bg-accent" : "hover:bg-muted/50"}`}>
+            <div className="text-muted-foreground text-sm">{t.label}</div>
+            <div className={`text-2xl font-semibold tabular-nums ${n === 0 && count(t.filter) ? "text-[#C2410C]" : ""}`}>{count(t.filter)}</div>
+          </button>
         ))}
       </div>
-      <Card>
-        <CardHeader className="flex flex-wrap items-center justify-between gap-3">
-          <CardTitle>Ideas</CardTitle>
-          <div className="flex flex-wrap items-center gap-3">
-            <Tabs value={tab} onValueChange={setTab}>
-              <TabsList>
-                {TABS.map((t) => <TabsTrigger key={t.key} value={t.key}>{t.label} <span className="text-muted-foreground text-xs">{count(t.filter)}</span></TabsTrigger>)}
-              </TabsList>
-            </Tabs>
-            <Input placeholder="Search…" value={q} onChange={(e) => setQ(e.target.value)} className="w-48" />
+      <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
+        <Tabs value={tab} onValueChange={setTab} className="min-w-0">
+          <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
+            <TabsList>
+              {TABS.map((t) => <TabsTrigger key={t.key} value={t.key}>{t.label} <span className="text-muted-foreground text-xs tabular-nums">{count(t.filter)}</span></TabsTrigger>)}
+            </TabsList>
           </div>
-        </CardHeader>
-        <CardContent><IdeaTable ideas={shown} showSubmitter showAction /></CardContent>
-      </Card>
+        </Tabs>
+        <div className="relative lg:ml-auto lg:w-64">
+          <Search className="text-muted-foreground absolute top-1/2 left-3 size-4 -translate-y-1/2" />
+          <Input placeholder="Search" aria-label="Search the queue" value={q} onChange={(e) => setQ(e.target.value)} className="pl-9" />
+        </div>
+      </div>
+      <Card className="py-0"><IdeaTable ideas={shown} showSubmitter showAction empty={tab === "mine" ? "You're all caught up." : "Nothing here."} /></Card>
     </div>
   )
 }

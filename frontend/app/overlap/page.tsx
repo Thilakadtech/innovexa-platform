@@ -1,9 +1,9 @@
 "use client";
 // Manager view: overlap clusters across all ideas, AI explanation, merge or link.
+import { PageHeader } from "@/components/page-header";
 import { useCallback, useEffect, useState } from "react";
 import { Loader2, RefreshCw } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -59,13 +59,9 @@ export default function OverlapPage() {
   };
 
   return (
-    <div className="mx-auto max-w-7xl space-y-6 p-6">
-      <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-2xl font-semibold">Duplicate & overlap detection</h1>
-        {cfg && <Badge variant="outline">{cfg}</Badge>}
-        <div className="flex-1" />
-        <Button variant="outline" onClick={load}><RefreshCw className="mr-2 h-4 w-4" />Re-scan</Button>
-      </div>
+    <div className="space-y-6">
+      <PageHeader title="Duplicates" sub={cfg ?? "Ideas that look alike. Merge them or link them as related."}
+        actions={<Button variant="outline" onClick={load}><RefreshCw />Re-scan</Button>} />
       {notice && <Alert><AlertDescription>{notice}</AlertDescription></Alert>}
       {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
 

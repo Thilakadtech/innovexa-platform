@@ -56,10 +56,10 @@ export default function InitiativePage() {
   const a = i.assumptions;
 
   return (
-    <div className="mx-auto grid max-w-5xl gap-4">
-      <Link href="/delivery" className="text-sm text-muted-foreground hover:underline">← Portfolio &amp; impact</Link>
+    <div className="mx-auto grid max-w-6xl gap-4">
+      <Link href="/delivery" className="text-sm text-muted-foreground hover:underline">← Initiatives &amp; impact</Link>
       <div>
-        <h1 className="text-2xl font-semibold">{i.title}</h1>
+        <h1 className="text-2xl font-semibold tracking-tight sm:text-[28px]">{i.title}</h1>
         <div className="mt-1 flex flex-wrap items-center gap-2">
           {i.source_idea_ids.map((s) => (
             <Link key={s} href={`/ideas/${s}`} className="flex items-center gap-1"><Badge variant="secondary">{s}</Badge>
@@ -68,7 +68,7 @@ export default function InitiativePage() {
         </div>
         <p className="mt-2 text-sm text-muted-foreground">{i.summary}</p>
       </div>
-      {!edit && <Alert className="py-2"><Lock /><AlertDescription className="text-xs">Read-only: only the lead owner ({i.owner}) edits milestones, metrics and actuals. Independent reviewers verify actuals below.</AlertDescription></Alert>}
+      {!edit && <Alert className="py-2"><Lock /><AlertDescription className="text-xs">View only. {i.owner} (owner) updates this; reviewers verify results.</AlertDescription></Alert>}
       {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
 
       <Card>
@@ -90,7 +90,7 @@ export default function InitiativePage() {
         <CardHeader>
           <CardTitle>Lifecycle</CardTitle>
           <CardDescription>
-            {i.stage === "planning" && "Approved. The owner adds at least one dated milestone and a metric with a baseline (or a documented reason) and target, then starts implementation."}
+            {i.stage === "planning" && "Next: add a milestone and a metric with baseline and target, then start."}
             {i.stage === "in_implementation" && "In implementation. When every milestone is done, the owner records completion."}
             {i.stage === "implemented" && `Implemented: ${i.completion_note ?? ""} An independent verifier now checks the actuals; accepted evidence moves the idea to Impact Verified.`}
           </CardDescription>
@@ -145,7 +145,7 @@ export default function InitiativePage() {
       <Card>
         <CardHeader>
           <CardTitle>Benefits: baseline, target and actuals</CardTitle>
-          <CardDescription>Contributor estimate, AI projection and the agreed target are kept apart. Only verified actuals count.</CardDescription>
+          <CardDescription>Only verified results count toward impact.</CardDescription>
         </CardHeader>
         <CardContent>
           {i.metrics.length === 0 && <p className="text-sm text-muted-foreground">No benefit metrics yet.</p>}
@@ -157,7 +157,7 @@ export default function InitiativePage() {
                   <dt className="text-muted-foreground">Baseline</dt><dd>{m.baseline ?? <span className="text-amber-700">unavailable: {m.baseline_unavailable_reason}</span>} {m.baseline_period && `· ${m.baseline_period}`} {m.evidence_ref && `· ${m.evidence_ref}`}</dd>
                   <dt className="text-muted-foreground">Target</dt><dd>{m.planned} {m.target_period && `· ${m.target_period}`} · {m.planned_source}{" "}
                     {m.target_status === "approved"
-                      ? <Badge variant="outline" className="border-emerald-200 bg-emerald-50 px-1.5 py-0 text-[10px] text-emerald-800">approved by {m.target_approved_by}</Badge>
+                      ? <Badge variant="outline" className="border-green-200 bg-green-50 px-1.5 py-0 text-[10px] text-success">approved by {m.target_approved_by}</Badge>
                       : <><Badge variant="outline" className="border-amber-200 bg-amber-50 px-1.5 py-0 text-[10px] text-amber-800">provisional</Badge>
                         {canApproveTarget && <button type="button" className="text-primary ml-2 text-[11px] underline" onClick={() => act(deliveryApi.approveTarget(m.id))}>Approve target</button>}</>}</dd>
                   {m.contributor_estimate && <><dt className="text-muted-foreground">Contributor estimate</dt><dd className="italic">{m.contributor_estimate}</dd></>}
@@ -226,7 +226,7 @@ export default function InitiativePage() {
       <Card>
         <CardHeader>
           <CardTitle>ROI scenario</CardTitle>
-          <CardDescription>Hours × an assumed cost per hour. A what-if for discussion, not a verified financial benefit, and never added to verified totals.</CardDescription>
+          <CardDescription>A what-if estimate, never counted as verified value.</CardDescription>
         </CardHeader>
         <CardContent>
           <div className="grid gap-6 sm:grid-cols-2">
@@ -278,7 +278,7 @@ export default function InitiativePage() {
 
 function MeasurementRow({ x, unit, onVerify }: { x: Measurement; unit: string; onVerify: (accept: boolean, note: string) => void }) {
   const [note, setNote] = useState("");
-  const tone = x.verification === "verified" ? "border-emerald-200 text-emerald-700" : x.verification === "returned" ? "border-rose-200 text-rose-700" : "border-amber-200 text-amber-800";
+  const tone = x.verification === "verified" ? "border-green-200 text-success" : x.verification === "returned" ? "border-rose-200 text-rose-700" : "border-amber-200 text-amber-800";
   return (
     <div className="rounded-md border p-2 text-xs">
       <div className="flex flex-wrap items-center gap-2">
