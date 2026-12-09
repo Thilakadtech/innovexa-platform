@@ -74,7 +74,7 @@ with sync_playwright() as p:
 
     def admin_setup():
         adm = state["adm"] = accept(state["admin_url"])
-        adm.goto(B + "/settings?tab=setup")
+        adm.goto(B + "/settings?tab=setup&step=launch")
         expect(adm.get_by_text("Being set up")).to_be_visible(timeout=10000)
         expect(adm.get_by_role("button", name="Launch workspace")).to_be_disabled()
         adm.goto(B + "/settings?tab=company")
@@ -116,7 +116,7 @@ with sync_playwright() as p:
         adm.get_by_role("button", name="Delete Groq").click()
         expect(adm.get_by_text("Groq deleted.")).to_be_visible(timeout=10000)
         adm.goto(B + "/settings?tab=policy")
-        adm.get_by_label("Threshold (INR)").fill("75000")
+        adm.get_by_label("Budget limit (INR)").fill("75000")
         adm.get_by_role("button", name="Save new version").click()
         expect(adm.get_by_text(re.compile("Version 2 is active"))).to_be_visible(timeout=10000)
     check("company admin accepts, adds departments, profile and policy", admin_setup)
@@ -142,12 +142,12 @@ with sync_playwright() as p:
 
     def launch():
         adm = state["adm"]
-        adm.goto(B + "/settings?tab=setup")
+        adm.goto(B + "/settings?tab=setup&step=launch")
         btn = adm.get_by_role("button", name="Launch workspace")
         expect(btn).to_be_enabled(timeout=10000)
         adm.screenshot(path=f"{OUT}/03-setup-ready.png", full_page=True)
         btn.click()
-        expect(adm.get_by_text("Live", exact=True)).to_be_visible(timeout=10000)
+        expect(adm.get_by_text(re.compile(r" is live$"))).to_be_visible(timeout=10000)
     check("setup checklist completes and the workspace launches", launch)
 
     def employee_submits():
