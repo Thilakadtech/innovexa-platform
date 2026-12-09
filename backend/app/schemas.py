@@ -77,6 +77,7 @@ class ReviewIn(BaseModel):
 class EvaluateIn(BaseModel):
     provider: Optional[str] = None  # auto | gemini | anthropic | openai | offline
     model: Optional[str] = None
+    revision: Optional[int] = None  # assess this revision explicitly (default: the current one)
 
 
 class AISettingsIn(BaseModel):

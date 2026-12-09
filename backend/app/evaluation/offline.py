@@ -5,6 +5,12 @@ or a provider fails. It is not a language model; the UI labels it as such. It fo
 the same rubric v1 contract as live models: 1-5 ratings or Unknown, field references,
 qualitative confidence, coach suggestions, strategic priorities and routing proposals.
 
+rules-v4 (assessment engine v2): also reads the idea's attached documents; matches the company's OWN
+priorities by their label and detail (rules-v3 assumed the demo company's priority ids, so another company's
+"priority-01" could be matched with the wrong words); never claims more than moderate alignment (keyword
+matches show relevance of words, not of outcomes); adds idea understanding, alignment class and a problem-
+validation view that never claims a problem is proven; flags personal-calendar or account access as a risk.
+
 rules-v3: reads the company profile (domains, products, priorities, constraints) and the idea
 type, so growth ideas (new products, new revenue, our product, a client's product) are judged on
 revenue and client value with a business case, not on internal time savings.
@@ -15,7 +21,83 @@ import re
 
 from ..company import DEFAULT_PROFILE, source
 from ..config import GROWTH_TYPES, IDEA_TYPE_KEYS
-from .schema import AIReport, BusinessCase, CriterionRating, DepartmentSuggestion, Improvements, PriorityFit, Risk
+from .schema import (PLAUSIBLE_NOT_ESTABLISHED, AIReport, Alternative, BusinessCase, Claim, CriterionRating,
+                     DepartmentSuggestion, IdeaUnderstanding, Improvements, PriorityAlignment, PriorityFit,
+                     ProblemValidationView, Risk, StrategicAlignment, ValidatorSuggestion)
+
+# Theme words for matching ANY company's priorities by what their label says (rules-v4).
+THEMES = {
+    "employee": ["employee", "staff", "wellbeing", "well-being", "work-life", "work life", "morale", "burnout", "stress",
+                 "engagement", "retention", "personal", "family", "health"],
+    "capability": ["training", "learning", "skill", "upskill", "mentor", "career"],
+    "ai": [" ai ", "ai-", "artificial intelligence", "machine learning", "llm", "assistant", "chatbot", "claude", "gpt",
+           "copilot", "gemini"],
+    "automation": ["automat", "auto-", "workflow", "bot "],
+    "efficien": ["hours", "saves", "faster", "manual", "turnaround", "throughput", "productiv", "cycle time"],
+    "productiv": ["hours", "saves", "faster", "manual", "turnaround", "throughput", "productiv"],
+    "cost": ["cost", "spend", "budget", "idle", "licen", "savings"],
+    "quality": ["defect", "regression", "incident", "failure", "rework", "bug"],
+    "reliab": ["outage", "incident", "uptime", "sla", "failure"],
+    "client": ["client", "customer", "account", "renewal", "nps", "csat"],
+    "customer": ["client", "customer", "end users", "nps", "csat"],
+    "security": ["security", "pii", "privacy", "access control", "vulnerab"],
+    "compliance": ["compliance", "audit", "regulat", "gdpr", "dpdp"],
+    "risk": ["risk", "compliance", "security", "privacy"],
+    "innovation": ["new product", "prototype", "innovat", "platform", "accelerator"],
+    "revenue": ["revenue", "pricing", "subscription", "upsell", "new market", "monetis", "monetiz"],
+    "engineering": ["engineering", "platform", "api", "architecture", "framework", "accelerator"],
+    "digital": ["digital", "platform", "cloud", "app"],
+}
+STOP = {"and", "the", "for", "with", "our", "from", "into", "more", "less", "that", "this", "their", "across", "through"}
+
+
+def priority_keywords(p: dict) -> list[str]:
+    """Words that suggest an idea touches this company priority. For a label matching one of the demo rules
+    (rules-v3), those exact keywords are used, so the demo company's results are unchanged."""
+    label = str(p.get("label") or "").lower()
+    for _pid, (name, kw) in PRIORITY_RULES.items():
+        if name.lower() == label:
+            return list(kw)
+    words: list[str] = []
+    for theme, kw in THEMES.items():
+        if theme in label:
+            words += kw
+    text = f"{label} {str(p.get('detail') or '').lower()}"
+    words += [w for w in re.findall(r"[a-z][a-z\-]{4,}", text) if w not in STOP and not any(w in k for k in words)]
+    return list(dict.fromkeys(words))
+
+
+VALIDATORS = [  # (theme words in the idea, who validates, why)
+    (["employee", "staff", "wellbeing", "work-life", "personal", "family", "health", "morale"], "HR",
+     "Employee-experience problem: HR can confirm whether employees report it and how widely"),
+    (["pii", "privacy", "personal data", "calendar", "access", "security", "confidential"], "Information Security",
+     "Access to personal or company data and accounts needs a security and privacy review"),
+    (["cost", "revenue", "inr", "₹", "budget", "pricing", "invoice"], "Finance", "Financial claims need Finance validation"),
+    (["integration", "api", "architecture", "deploy", "pipeline", "database", "calendar tool"], "Engineering / IT",
+     "Technical dependencies and tool access need an engineering view"),
+    (["client", "customer"], "Customer-facing business owner", "Customer problems need confirmation from the account owner"),
+    (["manual", "process", "turnaround", "hours", "approval", "booking"], "Process owner / Department head",
+     "Process inefficiency claims need the process owner's data"),
+]
+RULE_WORDS = re.compile(r"\b(only|never|do not|don't|must|before|after|approve|approval|no overlap|overlap|each|every|"
+                        r"split|recurring|verify|summari[sz]e|confirm)\b", re.I)
+
+
+def key_elements(description: str, docs: list[dict]) -> list[str]:
+    """Extractive: sentences from the documents that state steps or rules (no AI, no paraphrase). Lines wrapped
+    by the PDF layout are joined first, so a rule is not cut in half."""
+    out: list[str] = []
+    for d in docs:
+        text = re.sub(r"(?<![.!?:])\n(?=[a-z(])", " ", d.get("text") or "")  # re-join wrapped lines
+        for chunk in re.split(r"\n+", text):
+            for sent in re.split(r"(?<=[.!?])\s+", re.sub(r"\s+", " ", chunk).strip(" -•\t")):
+                if 30 <= len(sent) <= 240 and RULE_WORDS.search(sent) and sent not in out and not sent.endswith("?"):
+                    out.append(sent)
+                if len(out) >= 10:
+                    return out
+    if not out and description:
+        out = [s.strip() for s in re.split(r"(?<=[.!?])\s+", description) if len(s.strip()) > 20][:5]
+    return out
 
 PRIORITY_RULES = {
     "priority-01": ("Productivity and efficiency",
@@ -120,7 +202,11 @@ def evaluate_offline(idea: dict) -> AIReport:
     expected_impact = idea.get("expected_impact") or ""
     extra = " ".join(str(idea.get(k) or "") for k in ("problem", "solution", "affected_people", "evidence",
                                                       "target_customer", "market_opportunity", "revenue_model"))
-    text = f" {title} {description} {expected_impact} {extra} ".lower()
+    docs = idea.get("_documents") or []
+    doc_text = " ".join(str(d.get("text") or "") for d in docs)
+    field_text = f" {title} {description} {expected_impact} {extra} ".lower()  # the employee's own words
+    text = f"{field_text} {doc_text} ".lower()
+    permitted = set(idea.get("_permitted") or [])
     ref = lambda f: f"{iid}.{f}"  # noqa: E731
     desc_words = len((description + " " + extra).split())
     numbers = re.findall(r"~?(?:inr\s*|₹\s*)?\d+(?:[.,]\d+)?\s*(?:%|hours?|hrs?|days?|minutes?|/week|/month|lakh|crore|"
@@ -135,21 +221,25 @@ def evaluate_offline(idea: dict) -> AIReport:
     products_hit = [n for n in product_names if n in text]
     company_fit = bool(domains or products_hit)
     revenue_evidence = bool(_has(text, REVENUE_EVIDENCE)) or bool(idea.get("revenue_model"))
-    matched = {pid: _has(text, kw) for pid, (_, kw) in PRIORITY_RULES.items() if pid in profile_priorities}
+    by_id = {p["id"]: p for p in profile.get("strategic_priorities") or [] if p.get("id")}
+    # Alignment is judged on the employee's own description of the outcome, not on every word of a how-to document.
+    matched = {pid: _has(field_text, priority_keywords(p)) for pid, p in by_id.items()}
     priorities = [pid for pid, words in matched.items() if words]
-    if growth and "priority-07" in profile_priorities and idea_type in ("new_product", "new_revenue") \
-            and "priority-07" not in priorities:
-        priorities.append("priority-07")
-    if growth and "priority-04" in profile_priorities and idea_type in ("client_improvement", "product_improvement") \
-            and "priority-04" not in priorities:
-        priorities.append("priority-04")
+    def _by_label(name: str) -> str | None:
+        return next((pid for pid, p in by_id.items() if str(p.get("label", "")).lower() == name.lower()), None)
+    innov, client_pr = _by_label(PRIORITY_RULES["priority-07"][0]), _by_label(PRIORITY_RULES["priority-04"][0])
+    if growth and innov and idea_type in ("new_product", "new_revenue") and innov not in priorities:
+        priorities.append(innov)
+    if growth and client_pr and idea_type in ("client_improvement", "product_improvement") and client_pr not in priorities:
+        priorities.append(client_pr)
     integrations = _has(text, INTEGRATIONS)
     category = next((c for c, kw in CATEGORY_RULES if _has(text, kw)), "other")
     if idea_type == "new_product":
         category = "new_product_or_service"
     elif idea_type == "new_revenue" or (growth and category in ("other", "process_improvement")):
         category = "business_expansion"
-    privacy = bool(_has(text, ["pii", "customer", "aadhaar", "pan/", "personal"]))
+    privacy = bool(_has(text, ["pii", "customer", "aadhaar", "pan/", "personal data", "personal information"]))
+    account_access = bool(_has(text, ["calendar", "inbox", "mailbox", "google account", "outlook", "connected account"]))
     production = "production" in text
     uses_ai = bool(re.search(r"\bai\b|machine learning|llm", text))
     auto_action = bool(_has(text, ["auto-release", "auto release", "spins down", "spin down", "teardown", "blocks deploy"]))
@@ -178,7 +268,7 @@ def evaluate_offline(idea: dict) -> AIReport:
         impact_why = (f"Recurring benefit if {claim} holds; unverified until measured." if quantified else
                       f"Benefit is stated qualitatively ({claim}).")
     align = {0: 1, 1: 3, 2: 4}.get(len(priorities), 5)
-    names = [profile_priorities.get(p, PRIORITY_RULES[p][0]) for p in priorities]
+    names = [profile_priorities.get(p, p) for p in priorities]
     def _why_priority(pid: str, name: str) -> str:
         words = ", ".join(f'"{w.strip()}"' for w in (matched.get(pid) or [])[:3])
         return f'"{name}" (the idea mentions {words})' if words else f'"{name}" (follows from its type: {TYPE_LABEL[idea_type].lower()})'
@@ -205,12 +295,13 @@ def evaluate_offline(idea: dict) -> AIReport:
                   f"Effort grows with {len(integrations)} integration(s); no estimate provided." if integrations else
                   "Effort unclear; no estimate provided.")
     risk = 5 if physical else _clamp(5 - (2 if privacy else 0) - (1 if production else 0) - (1 if uses_ai else 0)
-                                     - (1 if auto_action else 0))
+                                     - (1 if auto_action else 0) - (1 if account_access and not privacy else 0))
     risk_bits = list(filter(None, [
         "handles personal or customer data" if privacy else "",
         "touches production systems or data" if production else "",
         "AI-generated output can be wrong" if uses_ai else "",
         "automatic actions could interrupt active work" if auto_action else "",
+        "needs access to personal calendars or accounts (permissions, privacy, company data)" if account_access else "",
     ]))
     risk_why = ("Risks: " + "; ".join(risk_bits) + ".") if risk_bits else "Low operational and compliance risk identified."
 
@@ -292,6 +383,9 @@ def evaluate_offline(idea: dict) -> AIReport:
         risks.append(Risk(risk="Mistakes affect production systems or data", mitigation="Start read-only or in shadow mode, with rollback"))
     if uses_ai:
         risks.append(Risk(risk="False positives/negatives from AI output", mitigation="Keep a human reviewer in the loop and track precision on a labelled sample"))
+    if account_access:
+        risks.append(Risk(risk="Access to personal calendars or accounts exposes private or company information",
+                          mitigation="Least-privilege, revocable access; explicit consent; no changes without the person's approval"))
     if auto_action:
         risks.append(Risk(risk="Automatic release or teardown interrupts active work", mitigation="Check for active jobs and notify owners before acting"))
     if len(integrations) >= 2:
@@ -392,7 +486,7 @@ def evaluate_offline(idea: dict) -> AIReport:
     assumptions = [f"Contributor estimate is accurate (self-reported): {expected_impact.strip()}"] if quantified else []
     assumptions.append(f"The {department} team will own and adopt the solution")
     suggested_title = _title_from(description) if title.strip().lower() in VAGUE_TITLES else title.strip()
-    problem = idea.get("problem") or (
+    problem_text = idea.get("problem") or (
         "Not stated clearly yet: the affected codebase or team and today's cost are unknown." if vague else
         f"Today the benefit described is not achieved: {claim} (unverified).")
     solution = idea.get("solution") or _first_sentence(description)
@@ -430,7 +524,30 @@ def evaluate_offline(idea: dict) -> AIReport:
     if growth and not type_chosen:
         assumptions.append(f"Read as a {kind} (the contributor did not choose a type)")
     clarity = "vague" if vague else ("clear" if quantified and desc_words >= 20 else "partly_clear")
+    doc_refs = [d["id"] for d in docs if d.get("id")]
+    if permitted:  # cite only sources that exist in this run (empty fields are not sources)
+        for c in crit:
+            c.references = [r for r in c.references if r in permitted]
+            if c.key in ("impact", "feasibility", "risk"):
+                c.references += [r for r in doc_refs[:2] if r not in c.references]
+    understanding, alignment, problem = _v4_sections(idea, profile, text, description, docs, priorities, matched,
+                                                    by_id, permitted, iid, department)
+    for c in crit:
+        if c.rating is None:
+            c.missing_evidence = ["Evidence the sources do not give: see the rationale"]
+        if c.key == "impact":
+            c.missing_evidence = list(dict.fromkeys(c.missing_evidence + problem.missing_evidence[:2]))
+            c.assumptions = ["A potential benefit, not an achieved one"]
+        if c.key == "alignment":
+            c.assumptions = ["Offline rules match words in the idea, not its outcomes; a reviewer should confirm"]
+    alts = [Alternative(title="Run a small voluntary pilot first",
+                        description="Test the proposal with a few volunteers for 4 weeks and measure demand and benefit "
+                                    "before any wider rollout.",
+                        why="Validates the problem and the benefit cheaply", changes_scope=True)]
     return AIReport(
+        idea_understanding=understanding,
+        strategic_alignment=alignment,
+        problem_validation=problem,
         idea_type=idea_type,
         business_case=business_case,
         category=category,
@@ -445,9 +562,13 @@ def evaluate_offline(idea: dict) -> AIReport:
         assumptions=assumptions,
         missing_information=missing,
         risks=risks,
-        improvements=Improvements(suggested_title=suggested_title, suggested_problem=problem,
+        improvements=Improvements(suggested_title=suggested_title, suggested_problem=problem_text,
                                   suggested_solution=solution, mvp_scope=mvp, success_metrics=metrics,
-                                  edge_cases=[r.risk for r in risks[:2]], clarifying_questions=questions),
+                                  edge_cases=[r.risk for r in risks[:2]], clarifying_questions=questions,
+                                  what_changed=("Kept your wording; added a problem statement" if not idea.get("problem")
+                                                else "No change to your wording"),
+                                  why="A clear problem statement helps reviewers judge impact and plan validation.",
+                                  changes_scope=False, alternatives=alts),
         uncertainty=("Scope and baseline are unknown, so impact and value cannot be rated." if vague else
                      "Benefit figures are the contributor's own estimate and have not been measured."
                      if quantified else "No quantified benefit, so impact is a qualitative judgement."),
@@ -461,3 +582,76 @@ def evaluate_offline(idea: dict) -> AIReport:
                                if quantified else "Ask for a measurable outcome, then consider a small trial."),
         clarity=clarity,
     )
+
+
+def _v4_sections(idea, profile, text, description, docs, priorities, matched, by_id, permitted, iid, department):
+    """Idea understanding, alignment class and problem-validation view (rules-v4). Conservative by design."""
+    has_docs = bool(docs)
+    problem_stmt = idea.get("problem") or (_first_sentence(description) if description else "Not stated")
+    understanding = IdeaUnderstanding(
+        summary=(description.strip()[:600] or idea.get("title") or "")
+                + (f" Supported by {len(docs)} attached document(s)." if has_docs else ""),
+        problem_statement=problem_stmt,
+        intended_users=idea.get("affected_people") or "Not stated explicitly",
+        proposed_solution=idea.get("solution") or _first_sentence(description) or "Not stated",
+        key_elements=key_elements(description, docs),
+        expected_outcomes=[idea["expected_impact"]] if idea.get("expected_impact") else [],
+    )
+    src = source(profile)
+    if not by_id:
+        cls = "insufficient_context"
+        expl = "The company profile has no strategic priorities, so alignment cannot be judged."
+    elif not priorities:
+        cls, expl = "none", "No company priority is mentioned or implied by the idea's text."
+    else:
+        cls = "moderate" if len(priorities) >= 2 else "weak"
+        expl = ("Possible relevance to " + ", ".join(f'"{by_id[p].get("label", p)}"' for p in priorities if p in by_id)
+                + ". Offline rules match words, not outcomes, so this is at most moderate; a reviewer or live model "
+                  "should confirm whether the proposed outcome supports each priority.")
+    pas = [PriorityAlignment(priority_id=p, connection="indirect",
+                             rationale="The idea mentions " + ", ".join(f'"{w.strip()}"' for w in (matched.get(p) or [])[:3])
+                                       + " (word match only)." if matched.get(p) else "Follows from the idea type.",
+                             references=[r for r in [f"{src}.{p}"] if not permitted or r in permitted])
+           for p in priorities if p in by_id]
+    alignment = StrategicAlignment(classification=cls, explanation=expl, priorities=pas)
+
+    evidence = []
+    for f in ("problem", "description", "evidence"):
+        r = f"{iid}.{f}"
+        if idea.get(f) and (not permitted or r in permitted):
+            evidence.append(Claim(statement=f"The employee states: {_first_sentence(str(idea[f]))[:240]}",
+                                  kind="employee_claim", references=[r]))
+    for d in docs:
+        evidence.append(Claim(statement=f"{d.get('label', 'An attached document')} describes the proposal; it shows the "
+                                        "approach was designed, not that the problem currently exists in the company.",
+                              kind="employee_claim", references=[d["id"]]))
+    for e in idea.get("_company_evidence") or []:
+        evidence.append(Claim(statement=f"{e['label']} ({e.get('status') or 'unverified'}) may be relevant; a reviewer "
+                                        "should check whether it concerns this problem.",
+                              kind="supporting_evidence", references=[e["id"]]))
+    for v in idea.get("_validations") or []:
+        evidence.append(Claim(statement=f"{v['label']}: {v.get('text', '')[:200]}",
+                              kind="company_verified" if v.get("status") in ("validated", "partially_validated") else
+                              ("contradictory_evidence" if v.get("status") == "disputed" else "supporting_evidence"),
+                              references=[v["id"]]))
+    validators = [ValidatorSuggestion(who=w, why=why) for kw, w, why in VALIDATORS if _has(text, kw)][:3] or \
+        [ValidatorSuggestion(who=f"{department} department head", why="Can confirm whether the problem occurs and matters")]
+    who = [v.who for v in validators]
+    missing = ["Evidence that the problem occurs in this company beyond the employee's own description",
+               "How often it occurs and how many people it affects", "Current impact (time, cost, quality or wellbeing)",
+               "Whether an existing tool or initiative already addresses it"]
+    if "HR" in who:
+        missing.insert(1, "Employee survey or HR feedback on the problem")
+    validated = any(v.get("status") in ("validated", "partially_validated") for v in idea.get("_validations") or [])
+    steps = [f"Ask {who[0]} to confirm whether the problem is real and how widespread it is",
+             "Run a short voluntary survey of the affected group",
+             "Check whether an existing tool or initiative already covers it",
+             "If demand is confirmed, run a small voluntary pilot and measure the benefit"]
+    problem = ProblemValidationView(
+        problem=problem_stmt, who_experiences=idea.get("affected_people") or "Not stated; the description implies the submitter and similar colleagues",
+        company_relevance=(alignment.explanation if priorities else "Relevance to the company's priorities is not shown by the text."),
+        evidence=evidence, frequency="Not established", current_impact="Not established",
+        missing_evidence=missing, suggested_validators=validators, next_steps=steps,
+        conclusion=("Authorised reviewers have recorded validation evidence; see the validation records."
+                    if validated else PLAUSIBLE_NOT_ESTABLISHED))
+    return understanding, alignment, problem

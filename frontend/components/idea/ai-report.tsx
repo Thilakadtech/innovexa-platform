@@ -14,7 +14,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Separator } from "@/components/ui/separator"
 import { apiFetch } from "@/lib/api"
 import { CATEGORY_LABELS, CONFIDENCE_STYLES, CRITERION_LABELS, CRITERION_WEIGHTS, IDEA_TYPE_LABELS, PRIORITY_LABELS, fmtDate, ideaTypeStyle, providerLabel, ratingTone, scoreTone } from "@/lib/format"
-import type { Evidence, Evaluation, Meta } from "@/lib/types"
+import type { Evidence, Evaluation, Meta, ValidationRecord } from "@/lib/types"
+import { AlignmentSection, CoachComparison, CompareRuns, ProblemSection, QualityChecks, UnderstandingSection } from "./assessment-sections"
 import { cn } from "@/lib/utils"
 
 function List({ items, empty = "None noted" }: { items: string[]; empty?: string }) {
@@ -33,8 +34,13 @@ function Section({ icon: Icon, title, children }: { icon: React.ElementType; tit
 
 export interface CoachSuggestion { title: string; problem: string; solution: string }
 
-export function AIReportCard({ evaluation, evaluations, ideaId, canRerun, canAccept, onAccept, onChanged, evidence = {} }: {
+export function AIReportCard({ evaluation, evaluations, ideaId, canRerun, canAccept, onAccept, onChanged, evidence = {},
+  evidenceByEval = {}, validations = [], canValidate = false, original }: {
   evidence?: Record<string, Evidence>
+  evidenceByEval?: Record<string, Record<string, Evidence>>
+  validations?: ValidationRecord[]
+  canValidate?: boolean
+  original?: { title: string; problem: string; solution: string }
   evaluation: Evaluation | null
   evaluations: Evaluation[]
   ideaId: string
@@ -57,6 +63,7 @@ export function AIReportCard({ evaluation, evaluations, ideaId, canRerun, canAcc
   }, [])
   const ev = evaluations.find((e) => e.id === selectedId) ?? evaluation
   const rubric = (ev?.rubric_version && rubrics[ev.rubric_version]) || {}
+  const evid = (ev && evidenceByEval[String(ev.id)]) || evidence
   const rep = ev?.report
   const imp = rep?.improvements
 
@@ -65,7 +72,7 @@ export function AIReportCard({ evaluation, evaluations, ideaId, canRerun, canAcc
       <CardHeader>
         <CardTitle className="flex items-center gap-2"><Bot className="text-primary size-5" /> AI assessment</CardTitle>
         <CardDescription>
-          Advice only. People decide.{" "}
+          Advice only: strategic fit does not prove a problem exists, and missing evidence does not make an idea bad. People decide.{" "}
           {ev && ev.status === "done" && <span title={`Assessment #${ev.id} · ${ev.rubric_version} · ${ev.prompt_version}${ev.profile_version ? ` · company profile v${ev.profile_version}` : ""}`}>{providerLabel(ev.provider, ev.model)} · v{ev.revision} · {fmtDate(ev.completed_at ?? ev.created_at)}</span>}
         </CardDescription>
         {canRerun && <CardAction><RerunControl ideaId={ideaId} onDone={() => { setSelectedId(null); onChanged() }} /></CardAction>}
@@ -79,8 +86,8 @@ export function AIReportCard({ evaluation, evaluations, ideaId, canRerun, canAcc
           <Alert variant="destructive"><AlertTitle>AI unavailable</AlertTitle>
             <AlertDescription>{ev.error} The idea is saved. Retry with “Re-evaluate” or continue with manual review.</AlertDescription></Alert>
         )}
-        {ev?.status === "done" && ev.error && (
-          <Alert className="border-amber-200 bg-amber-50"><AlertTriangle /><AlertTitle>Fallback used: not a live model result</AlertTitle><AlertDescription>{ev.error}</AlertDescription></Alert>
+        {ev?.status === "done" && (ev.error || ev.fallback) && (
+          <Alert className="border-amber-200 bg-amber-50"><AlertTriangle /><AlertTitle>Offline fallback: not a live AI result</AlertTitle><AlertDescription>{ev.error}</AlertDescription></Alert>
         )}
         {ev?.status === "done" && ev.provider === "offline" && !ev.error && (
           <p className="text-muted-foreground text-xs">Offline rubric (no AI model configured).</p>
@@ -97,7 +104,9 @@ export function AIReportCard({ evaluation, evaluations, ideaId, canRerun, canAcc
                 ) : (
                   <>
                     <div className="text-lg font-semibold text-amber-700">Incomplete assessment</div>
-                    <div className="text-muted-foreground text-xs">some criteria are Unknown</div>
+                    <div className="text-muted-foreground text-xs">
+                      {ev.missing_criteria?.length ? `Unknown: ${ev.missing_criteria.map((k) => rubric[k]?.label ?? CRITERION_LABELS[k] ?? k).join(", ")}` : "some criteria are Unknown"}
+                    </div>
                   </>
                 )}
               </div>
@@ -113,6 +122,17 @@ export function AIReportCard({ evaluation, evaluations, ideaId, canRerun, canAcc
                 <p className="text-sm">{rep.summary}</p>
               </div>
             </div>
+
+            {rep.idea_understanding && <UnderstandingSection u={rep.idea_understanding} />}
+
+            {(rep.strategic_alignment || rep.problem_validation) && (
+              <div className="space-y-4">
+                {rep.strategic_alignment && <AlignmentSection sa={rep.strategic_alignment} labels={labels} />}
+                {rep.problem_validation && (
+                  <ProblemSection pv={rep.problem_validation} records={validations} canValidate={canValidate} ideaId={ideaId} onChanged={onChanged} />
+                )}
+              </div>
+            )}
 
             <div className="space-y-3">
               {rep.criteria.map((c) => (
@@ -131,7 +151,7 @@ export function AIReportCard({ evaluation, evaluations, ideaId, canRerun, canAcc
                       <span className="w-16 text-sm font-semibold tabular-nums">{c.rating == null ? "Unknown" : `${c.rating} / 5`}</span>
                       <Badge variant="outline" className={cn("h-5 px-1.5 text-[10px]", CONFIDENCE_STYLES[c.confidence])}>{c.confidence}</Badge>
                     </div>
-                    <Justification c={c} evidence={evidence} anchors={rubric[c.key]?.anchors} refLabel={(r) => refTitle(r, labels)} />
+                    <Justification c={c} evidence={evid} anchors={rubric[c.key]?.anchors} refLabel={(r) => refTitle(r, labels)} />
                   </div>
                 </div>
               ))}
@@ -156,13 +176,13 @@ export function AIReportCard({ evaluation, evaluations, ideaId, canRerun, canAcc
             )}
 
             <div className="grid gap-6 md:grid-cols-2">
-              <Section icon={Flag} title="Strategic priorities">
+              {!rep.strategic_alignment && <Section icon={Flag} title="Strategic priorities">
                 {rep.strategic_priorities.length ? (
                   <ul className="space-y-1 text-sm">{rep.strategic_priorities.map((p) => (
                     <li key={p.priority_id}><span className="font-medium">{labels[p.priority_id] ?? p.priority_id}</span> <span className="text-muted-foreground">{p.rationale}</span></li>
                   ))}</ul>
                 ) : <p className="text-muted-foreground text-sm">No configured priority matched.</p>}
-              </Section>
+              </Section>}
               <Section icon={Building2} title="Suggested departments (a reviewer confirms)">
                 <ul className="space-y-1 text-sm">{rep.suggested_departments.map((d) => (
                   <li key={d.department}><span className="font-medium">{d.department}</span>: <span className="text-muted-foreground">{d.reason} Check: {d.responsibility}.</span></li>
@@ -181,13 +201,15 @@ export function AIReportCard({ evaluation, evaluations, ideaId, canRerun, canAcc
                   </Button>
                 )}
               </div>
-              <dl className="grid gap-2 text-sm sm:grid-cols-[110px_1fr]">
-                <dt className="text-muted-foreground">Title</dt><dd>{imp.suggested_title}</dd>
-                <dt className="text-muted-foreground">Problem</dt><dd>{imp.suggested_problem}</dd>
-                <dt className="text-muted-foreground">Solution</dt><dd>{imp.suggested_solution}</dd>
-                <dt className="text-muted-foreground">MVP</dt><dd>{imp.mvp_scope}</dd>
-              </dl>
-              <p className="text-muted-foreground text-[11px]">Accepting opens an editable new version; your original is kept.</p>
+              {original ? <CoachComparison original={original} imp={imp} /> : (
+                <dl className="grid gap-2 text-sm sm:grid-cols-[110px_1fr]">
+                  <dt className="text-muted-foreground">Title</dt><dd>{imp.suggested_title}</dd>
+                  <dt className="text-muted-foreground">Problem</dt><dd>{imp.suggested_problem}</dd>
+                  <dt className="text-muted-foreground">Solution</dt><dd>{imp.suggested_solution}</dd>
+                </dl>
+              )}
+              <p className="text-sm"><span className="text-muted-foreground">Smallest pilot: </span>{imp.mvp_scope}</p>
+              <p className="text-muted-foreground text-[11px]">Nothing changes unless you accept. Accepting opens an editable new version, keeps your original and earlier assessments, and runs a new assessment.</p>
             </div>
 
             <details className="group rounded-lg border">
@@ -215,6 +237,7 @@ export function AIReportCard({ evaluation, evaluations, ideaId, canRerun, canAcc
             <div className="bg-accent/60 rounded-lg p-4 text-sm">
               <span className="font-semibold">Suggested next step: </span>{rep.recommended_next_step}
             </div>
+            <QualityChecks issues={ev.validation_issues ?? []} />
           </>
         )}
         {evaluations.length > 1 && (
@@ -223,10 +246,13 @@ export function AIReportCard({ evaluation, evaluations, ideaId, canRerun, canAcc
             <div className="flex flex-wrap gap-2">
               {evaluations.map((e) => (
                 <Button key={e.id} size="sm" variant={e.id === ev?.id ? "secondary" : "outline"} onClick={() => setSelectedId(e.id)}>
-                  r{e.revision} · {providerLabel(e.provider ?? e.requested_provider, e.model)} · {e.status !== "done" ? e.status : e.complete ? e.weighted_score?.toFixed(1) : "incomplete"}
+                  r{e.revision} · {providerLabel(e.provider ?? e.requested_provider, e.model)}{e.fallback ? " (fallback)" : ""} · {e.status !== "done" ? e.status : e.complete ? e.weighted_score?.toFixed(1) : "incomplete"}
                 </Button>
               ))}
             </div>
+            {ev && evaluation && ev.id !== evaluation.id && ev.status === "done" && evaluation.status === "done" && (
+              <CompareRuns key={ev.id} ideaId={ideaId} a={ev.id} b={evaluation.id} />
+            )}
           </div>
         )}
       </CardContent>
@@ -315,6 +341,9 @@ const EVIDENCE_TONE: Record<Evidence["kind"], string> = {
   priority: "border-l-[#FF621A] bg-[#FFF3EC]",
   company: "border-l-navy bg-muted/60",
   idea: "border-l-[#0B5F57] bg-[#E6F8F6]/60",
+  document: "border-l-[#0B5F57] bg-[#E6F8F6]/60",
+  company_evidence: "border-l-sky-600 bg-sky-50",
+  validation: "border-l-emerald-600 bg-emerald-50",
 }
 
 /** Why a criterion got its rating: the reasoning, what it was judged against (resolved company-profile items and
@@ -324,7 +353,7 @@ function Justification({ c, evidence, anchors, refLabel }: {
   evidence: Record<string, Evidence>; anchors?: string[]; refLabel: (r: string) => string
 }) {
   const items = c.references.map((r: string) => ({ r, e: evidence[r] }))
-  const order = { priority: 0, company: 1, idea: 2 } as const
+  const order: Record<Evidence["kind"], number> = { validation: 0, company_evidence: 1, priority: 2, company: 3, idea: 4, document: 5 }
   items.sort((a: { e?: Evidence }, b: { e?: Evidence }) => (a.e ? order[a.e.kind] : 3) - (b.e ? order[b.e.kind] : 3))
   return (
     <div className="mt-1.5 space-y-1.5">
@@ -336,11 +365,18 @@ function Justification({ c, evidence, anchors, refLabel }: {
             {items.map(({ r, e }: { r: string; e?: Evidence }) => (
               <li key={r} className={cn("rounded-md border-l-2 px-2.5 py-1.5 text-xs", e ? EVIDENCE_TONE[e.kind] : "border-l-muted bg-muted/40")} title={r}>
                 <span className="font-medium">{e?.label ?? refLabel(r)}</span>
+                {e?.status && <span className="text-muted-foreground"> ({e.status})</span>}
                 {e?.quote && <span className="text-muted-foreground"> · &ldquo;{e.quote}&rdquo;</span>}
               </li>
             ))}
           </ul>
         </div>
+      )}
+      {(c.missing_evidence?.length ?? 0) > 0 && (
+        <p className="text-muted-foreground text-[12px]"><span className="font-medium">Missing: </span>{c.missing_evidence!.join("; ")}</p>
+      )}
+      {(c.assumptions?.length ?? 0) > 0 && (
+        <p className="text-muted-foreground text-[12px]"><span className="font-medium">Assumes: </span>{c.assumptions!.join("; ")}</p>
       )}
       {anchors && anchors.length >= 3 && (
         <p className="text-muted-foreground text-[11px]">Rating guide: 1 = {anchors[0]} · 3 = {anchors[1]} · 5 = {anchors[2]}</p>

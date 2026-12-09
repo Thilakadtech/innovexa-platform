@@ -147,6 +147,9 @@ def link_to_idea(session: Session, user: Actor, idea_id: str, ids: List[str]) ->
         a = session.get(Attachment, att_id)
         if not a or a.purpose != "idea" or a.uploaded_by_id != user.id or (a.idea_id and a.idea_id != idea_id):
             raise HTTPException(422, "One of the attached files is not available")
+        if not a.idea_id:  # the revision it arrived with: earlier revisions' assessments never see it
+            idea = session.get(Idea, idea_id)
+            a.linked_revision = idea.revision if idea else None
         a.idea_id = idea_id
         session.add(a)
 

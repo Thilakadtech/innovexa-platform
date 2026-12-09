@@ -9,13 +9,13 @@ from sqlmodel import Session, select
 from ..audit import audit
 from ..auth import Actor, can_view, current_user, grant, granted_ids, is_line_manager, is_submitter, require
 from ..departments import idea_departments
-from ..company import resolve_references
 from ..config import GROWTH_TYPES, LLM_PROVIDER, TRIAGE_USER_IDS
 from ..db import engine, get_session
 from ..evaluation.providers import ProviderError, resolve
+from ..evaluation.evidence import resolve_for_evaluation
 from ..evaluation.service import create_pending, run_evaluation
 from ..files import attachment_public as file_public
-from ..models import (AppSetting, Attachment, Comment, Decision, Evaluation, HistoryEvent, Idea, IdeaRevision, ReviewAssignment,
+from ..models import (AppSetting, Attachment, Comment, ProblemValidation, Decision, Evaluation, HistoryEvent, Idea, IdeaRevision, ReviewAssignment,
                       Role, Status, User, utcnow)
 from ..policy import compute_route, review_readiness
 from ..schemas import CommentIn, EvaluateIn, IdeaIn, IdeaRevise, IdeaSummary, RerouteIn, ReviewIn, RoutingIn, TransitionIn
@@ -61,11 +61,13 @@ def latest_eval(session: Session, idea_id: str) -> Optional[Evaluation]:
 
 
 def schedule_evaluation(session: Session, bg: BackgroundTasks, idea: Idea,
-                        provider: Optional[str] = None, model: Optional[str] = None) -> Evaluation:
+                        provider: Optional[str] = None, model: Optional[str] = None,
+                        revision: Optional[int] = None) -> Evaluation:
+    """The background job gets only immutable ids; it reloads its own data inside the idea's tenant."""
     if not provider:  # the admin-chosen default provider and model
         provider, default_model = ai_defaults(session)
         model = model or default_model
-    ev = create_pending(session, idea, provider)
+    ev = create_pending(session, idea, provider, revision)
     bg.add_task(run_evaluation, engine, ev.id, provider, model)
     return ev
 
@@ -258,8 +260,10 @@ def detail(idea_id: str, user: Actor = Depends(current_user), session: Session =
         "is_manager": is_line_manager(user, idea),
         "manager": manager_view(session, idea),
         "initiative": initiative_ref(session, idea_id),
-        "evidence": resolve_references(session, idea, [r for e in evals for c in ((e.report or {}).get("criteria") or [])
-                                                       for r in (c.get("references") or [])]),
+        # Each run's references resolved against the inputs that run used (its revision, profile, documents).
+        "evidence_by_eval": (ebe := {e.id: resolve_for_evaluation(session, e) for e in evals if e.report}),
+        "evidence": ebe.get(evals[-1].id, {}) if evals else {},
+        "validations": by(ProblemValidation),
         "attachments": [file_public(a) for a in session.exec(
             select(Attachment).where(Attachment.idea_id == idea_id).order_by(Attachment.created_at)).all()],
     }
@@ -490,8 +494,11 @@ def manager_view(session: Session, idea: Idea) -> Optional[dict]:
 @router.post("/ideas/{idea_id}/evaluate", status_code=202)
 def evaluate(idea_id: str, bg: BackgroundTasks, body: EvaluateIn = EvaluateIn(),
              user: Actor = Depends(current_user), session: Session = Depends(get_session)):
-    """Retry or re-run the AI on the current revision (any provider/model)."""
+    """Retry or re-run the AI (any provider/model) on the current revision, or on an explicitly chosen one."""
     idea = get_idea(session, idea_id, user)
+    if body.revision is not None and not session.exec(select(IdeaRevision).where(
+            IdeaRevision.idea_id == idea_id, IdeaRevision.revision == body.revision)).first():
+        raise HTTPException(404, f"{idea_id} has no revision {body.revision}")
     if not (is_submitter(user, idea) or user.has(Role.REV, Role.SME, Role.DEP, Role.LDR, Role.ADM)):
         raise HTTPException(403, "Not allowed")
     if body.provider:
@@ -501,4 +508,4 @@ def evaluate(idea_id: str, bg: BackgroundTasks, body: EvaluateIn = EvaluateIn(),
                 resolve(body.provider)
             except ProviderError as e:
                 raise HTTPException(400, str(e))
-    return schedule_evaluation(session, bg, idea, body.provider, body.model)
+    return schedule_evaluation(session, bg, idea, body.provider, body.model, body.revision)

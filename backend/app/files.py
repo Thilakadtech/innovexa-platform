@@ -35,7 +35,10 @@ def attachment_public(a) -> dict:
     """What the browser sees about a file (never the stored path or extracted text)."""
     return {"id": a.id, "purpose": a.purpose, "idea_id": a.idea_id, "filename": a.filename,
             "content_type": a.content_type, "size": a.size, "text_chars": a.text_chars, "note": a.note,
-            "uploaded_by": a.uploaded_by, "created_at": a.created_at}
+            "uploaded_by": a.uploaded_by, "created_at": a.created_at,
+            "linked_revision": getattr(a, "linked_revision", None),
+            "evidence_kind": (getattr(a, "evidence_kind", None) or "context") if a.purpose == "company" else None,
+            "validation_status": getattr(a, "validation_status", None)}
 
 
 def upload_dir() -> Path:
@@ -287,7 +290,11 @@ def offline_profile_draft(files: list[tuple[str, str]], client_notes: str = "") 
 
 def idea_system() -> str:
     return ("You help an employee turn their supporting documents into an idea submission for an internal "
-            "innovation programme. Summarise faithfully and concisely in plain business English. " + SAFETY)
+            "innovation programme. Summarise faithfully and concisely in plain business English. Describe the "
+            "employee's OWN proposal as the documents present it, keeping its scope, users and concrete elements "
+            "(for example: a workflow or tool described in a how-to guide is the proposal itself; do not turn it into "
+            "a different deliverable such as a guide, article or intranet post). Do not add benefits, problems or "
+            "numbers the documents do not state. " + SAFETY)
 
 
 def profile_system() -> str:

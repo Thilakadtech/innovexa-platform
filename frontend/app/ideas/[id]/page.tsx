@@ -10,6 +10,7 @@ import {
 
 import { FileList } from "@/components/file-drop"
 import { AIReportCard, type CoachSuggestion } from "@/components/idea/ai-report"
+import { canValidateProblem } from "@/components/idea/assessment-sections"
 import { DecisionPanel } from "@/components/idea/decision-panel"
 import { CommentsCard, HistoryCard } from "@/components/idea/discussion"
 import { IdeaForm, ideaPayload, ideaValid, type IdeaFields } from "@/components/idea/idea-form"
@@ -246,7 +247,10 @@ export default function IdeaPage() {
             </TabsContent>
 
             <TabsContent value="ai">
-              <AIReportCard evidence={d.evidence} evaluation={d.evaluation} evaluations={d.evaluations} ideaId={i.id}
+              <AIReportCard evidence={d.evidence} evidenceByEval={d.evidence_by_eval} validations={d.validations}
+                canValidate={canValidateProblem(d, user.roles ?? [])}
+                original={{ title: i.title, problem: i.details?.problem ?? "", solution: i.details?.solution ?? "" }}
+                evaluation={d.evaluation} evaluations={d.evaluations} ideaId={i.id}
                 canRerun={d.is_submitter || isStaff || hasRole(user, "ADM")} canAccept={d.can_revise} onAccept={startEdit} onChanged={load} />
             </TabsContent>
 

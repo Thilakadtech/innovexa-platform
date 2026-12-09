@@ -94,7 +94,68 @@ export interface CriterionRating {
   rationale: string
   references: string[]
   confidence: Confidence
+  missing_evidence?: string[]
+  assumptions?: string[]
 }
+
+export type AlignmentClass = "strong" | "moderate" | "weak" | "none" | "insufficient_context"
+export type ProblemStatus = "not_assessed" | "not_validated" | "partially_validated" | "validated" | "disputed" | "not_required"
+export type ClaimKind = "employee_claim" | "ai_inference" | "supporting_evidence" | "company_verified" | "contradictory_evidence"
+
+export interface IdeaUnderstanding {
+  summary: string
+  problem_statement: string
+  intended_users: string
+  proposed_solution: string
+  key_elements: string[]
+  expected_outcomes: string[]
+}
+
+export interface StrategicAlignment {
+  classification: AlignmentClass
+  explanation: string
+  priorities: { priority_id: string; connection: "direct" | "indirect" | "weak"; rationale: string; references: string[] }[]
+  basis: string
+}
+
+export interface ProblemValidationView {
+  problem: string
+  who_experiences: string
+  company_relevance: string
+  evidence: { statement: string; kind: ClaimKind; references: string[] }[]
+  frequency: string
+  current_impact: string
+  missing_evidence: string[]
+  suggested_validators: { who: string; why: string }[]
+  next_steps: string[]
+  conclusion: string
+  status: ProblemStatus
+  status_source: string
+}
+
+export interface CoachAlternative {
+  title: string
+  description: string
+  why: string
+  changes_scope: boolean
+  changes_users: boolean
+  changes_objectives: boolean
+}
+
+export interface ValidationRecord {
+  id: number
+  idea_id: string
+  revision: number
+  status: Exclude<ProblemStatus, "not_assessed">
+  source: string
+  note: string
+  actor_id: string
+  actor_name: string
+  actor_role: string
+  created_at: string
+}
+
+export interface ValidationIssue { level: "error" | "warning"; code: string; message: string }
 
 export interface BusinessCase {
   target_customer: string
@@ -127,7 +188,14 @@ export interface AIReport {
     success_metrics: string[]
     edge_cases: string[]
     clarifying_questions: string[]
+    what_changed?: string
+    why?: string
+    changes_scope?: boolean
+    alternatives?: CoachAlternative[]
   }
+  idea_understanding?: IdeaUnderstanding | null
+  strategic_alignment?: StrategicAlignment | null
+  problem_validation?: ProblemValidationView | null
   uncertainty: string
   confidence: Confidence
   recommended_next_step: string
@@ -151,6 +219,16 @@ export interface Evaluation {
   error: string | null
   created_at: string
   completed_at: string | null
+  revision_id?: number | null
+  input_hash?: string | null
+  input_manifest?: { sources?: { id: string; kind: string; label: string; status: string }[]; missing?: string[] } | null
+  generation_settings?: Record<string, unknown> | null
+  validation_status?: "valid" | "valid_with_warnings" | "fallback" | "failed" | null
+  validation_issues?: ValidationIssue[] | null
+  fallback?: boolean | null
+  alignment_class?: AlignmentClass | null
+  problem_status?: ProblemStatus | null
+  missing_criteria?: string[] | null
 }
 
 export interface Revision {
@@ -265,9 +343,18 @@ export interface IdeaDetail {
   attachments?: import("./api").Attachment[]
   /** What each assessment reference points to: the company-profile priority or the idea text it quotes. */
   evidence?: Record<string, Evidence>
+  /** The same, per assessment run, resolved against the inputs that run used. */
+  evidence_by_eval?: Record<string, Record<string, Evidence>>
+  /** Problem-validation records made by authorised people (never by the AI). */
+  validations?: ValidationRecord[]
 }
 
-export interface Evidence { kind: "priority" | "company" | "idea"; label: string; quote: string }
+export interface Evidence {
+  kind: "priority" | "company" | "idea" | "document" | "company_evidence" | "validation"
+  label: string
+  quote: string
+  status?: string
+}
 
 export interface ProviderInfo {
   name: string

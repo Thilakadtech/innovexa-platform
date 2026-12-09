@@ -8,12 +8,36 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from dataclasses import dataclass, field
 from typing import Optional
 
 from ..config import AI_MAX_RETRIES, AI_TIMEOUT_SECONDS
 from .prompt import system_prompt, user_prompt
-from .schema import AIReport
+from .schema import AIReport, AssessmentV5
+
+# Low-variance generation (assessment engine v2). Exact determinism across provider or model versions is not
+# possible; temperature 0, a fixed seed where accepted, and schema-constrained output keep repeated runs close.
+TEMPERATURE = 0.0
+SEED = 7
+
+
+def extract_json(text: str) -> str:
+    """The JSON object in a model reply. Some models (e.g. Qwen) prepend <think>...</think> reasoning or wrap the
+    answer in a ``` fence; those are removed. Anything else is left for schema validation to reject."""
+    t = re.sub(r"<think>.*?</think>", "", text or "", flags=re.S | re.I).strip()
+    m = re.search(r"```(?:json)?\s*(.*?)```", t, flags=re.S)
+    if m:
+        t = m.group(1).strip()
+    if not t.startswith("{") and "{" in t:
+        t = t[t.index("{"): t.rindex("}") + 1]
+    return t
+
+
+def parse_output(text: str, schema):
+    if not text:
+        raise ProviderError("Model returned an empty response")
+    return schema.model_validate_json(extract_json(text))
 
 
 class ProviderError(RuntimeError):
@@ -51,16 +75,18 @@ class Provider:
     def model(self, override: Optional[str] = None) -> str:
         return override or os.getenv(self.model_env) or self.default_model
 
-    def evaluate(self, idea: dict, model: Optional[str] = None) -> AIReport:
+    def evaluate(self, idea: dict, model: Optional[str] = None, settings: Optional[dict] = None) -> AIReport:
+        """`settings`, if given, is filled with the generation settings actually used (for the audit trail).
+        It is a per-call dict, so concurrent evaluations never share it."""
         if not self.configured():
             raise ProviderError(f"{self.label} is not configured: set {self.key_env}")
         m = self.model(model)
         if not m:
             raise ProviderError(f"No model set for {self.label}: set {self.model_env} or choose one")
-        return self._evaluate(idea, m)
+        return self._evaluate(idea, m, settings if settings is not None else {})
 
-    def _evaluate(self, idea: dict, model: str) -> AIReport:
-        return self._generate(system_prompt(idea.get("_profile")), user_prompt(idea), AIReport, model)
+    def _evaluate(self, idea: dict, model: str, settings: dict) -> AIReport:
+        return self._generate(system_prompt(idea.get("_profile")), user_prompt(idea), AssessmentV5, model, settings)
 
     def generate(self, system: str, user: str, schema, model: Optional[str] = None):
         """Structured output for any pydantic schema (used for document summaries)."""
@@ -69,9 +95,9 @@ class Provider:
         m = self.model(model)
         if not m:
             raise ProviderError(f"No model set for {self.label}")
-        return self._generate(system, user, schema, m)
+        return self._generate(system, user, schema, m, {})
 
-    def _generate(self, system: str, user: str, schema, model: str):  # pragma: no cover
+    def _generate(self, system: str, user: str, schema, model: str, settings: dict):  # pragma: no cover
         raise NotImplementedError
 
     def info(self) -> dict:
@@ -83,7 +109,7 @@ class Provider:
 
 
 class GeminiProvider(Provider):
-    def _generate(self, system: str, user: str, schema, model: str):
+    def _generate(self, system: str, user: str, schema, model: str, settings: dict):
         from google import genai
         from google.genai import types
 
@@ -99,6 +125,8 @@ class GeminiProvider(Provider):
                         system_instruction=system,
                         response_mime_type="application/json",
                         response_json_schema=schema.model_json_schema(),
+                        temperature=TEMPERATURE,
+                        seed=SEED,
                     ),
                 )
                 break
@@ -106,13 +134,14 @@ class GeminiProvider(Provider):
                 last = exc
         else:
             raise ProviderError(f"Gemini call failed after {AI_MAX_RETRIES + 1} attempts: {last}")
+        settings.update(temperature=TEMPERATURE, seed=SEED, output="json_schema")
         if not resp.text:
             raise ProviderError("Gemini returned an empty response")
-        return schema.model_validate_json(resp.text)
+        return parse_output(resp.text, schema)
 
 
 class AnthropicProvider(Provider):
-    def _generate(self, system: str, user: str, schema, model: str):
+    def _generate(self, system: str, user: str, schema, model: str, settings: dict):
         import anthropic
 
         client = anthropic.Anthropic(api_key=self.api_key(), timeout=AI_TIMEOUT_SECONDS, max_retries=AI_MAX_RETRIES)
@@ -125,6 +154,9 @@ class AnthropicProvider(Provider):
             )
         else:
             resp = client.messages.parse(**kwargs)
+        # Current Claude models reject sampling parameters (temperature/top_p), so none are sent; structured
+        # output (schema-constrained) is what keeps the shape stable.
+        settings.update(temperature="provider default (not accepted by current Claude models)", output="structured")
         if resp.stop_reason == "refusal" or resp.parsed_output is None:
             raise ProviderError(f"Claude did not return a result (stop_reason={resp.stop_reason})")
         return resp.parsed_output
@@ -138,29 +170,43 @@ class OpenAICompatibleProvider(Provider):
         from ..secrets_store import current
         return current(self.name).get("base_url") or os.getenv("OPENAI_BASE_URL") or None
 
-    def _generate(self, system: str, user: str, schema, model: str):
+    def _generate(self, system: str, user: str, schema, model: str, settings: dict):
         import openai
 
         client = openai.OpenAI(api_key=self.api_key(), base_url=self.base_url(),
                                timeout=AI_TIMEOUT_SECONDS, max_retries=AI_MAX_RETRIES)
-        resp = client.chat.completions.create(
-            model=model,
-            response_format={"type": "json_object"},
-            messages=[
-                {"role": "system", "content": system + "\n\nReturn JSON matching this JSON Schema:\n"
-                 + json.dumps(schema.model_json_schema())},
-                {"role": "user", "content": user},
-            ],
-        )
-        text = resp.choices[0].message.content
-        if not text:
-            raise ProviderError("Model returned an empty response")
-        return schema.model_validate_json(text)
+        messages = [
+            {"role": "system", "content": system + "\n\nReturn JSON matching this JSON Schema:\n"
+             + json.dumps(schema.model_json_schema())},
+            {"role": "user", "content": user},
+        ]
+        # Most constrained first. OpenAI-compatible servers differ (Groq, OpenRouter, Ollama, vLLM...): a server
+        # that rejects a parameter gets the next, looser request. What was used is recorded in `settings`.
+        ladder = [
+            ("json_schema", {"temperature": TEMPERATURE, "seed": SEED, "response_format": {
+                "type": "json_schema", "json_schema": {"name": schema.__name__, "schema": schema.model_json_schema()}}}),
+            ("json_object", {"temperature": TEMPERATURE, "seed": SEED, "response_format": {"type": "json_object"}}),
+            ("json_object", {"temperature": TEMPERATURE, "response_format": {"type": "json_object"}}),
+            ("prompt_only", {"temperature": TEMPERATURE}),
+            ("prompt_only", {}),
+        ]
+        last: Exception | None = None
+        for mode, extra in ladder:
+            try:
+                resp = client.chat.completions.create(model=model, messages=messages, **extra)
+            except openai.BadRequestError as exc:  # parameter not supported by this server or model
+                last = exc
+                continue
+            settings.update(output=mode, temperature=extra.get("temperature", "provider default"),
+                            seed=extra.get("seed"))
+            return parse_output(resp.choices[0].message.content, schema)
+        raise ProviderError(f"The model rejected every request format: {last}")
 
 
 class OfflineProvider(Provider):
-    def _evaluate(self, idea: dict, model: str) -> AIReport:
+    def _evaluate(self, idea: dict, model: str, settings: dict) -> AIReport:
         from .offline import evaluate_offline
+        settings.update(deterministic=True, output="rules")
         return evaluate_offline(idea)
 
 
@@ -172,7 +218,7 @@ PROVIDERS: dict[str, Provider] = {
         AnthropicProvider("anthropic", "Anthropic Claude", "ANTHROPIC_API_KEY", "ANTHROPIC_MODEL", "claude-opus-5-5",
                           ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]),
         OpenAICompatibleProvider("openai", "OpenAI-compatible", "OPENAI_API_KEY", "OPENAI_MODEL", "", []),
-        OfflineProvider("offline", "Offline rubric (no AI)", None, "OFFLINE_MODEL", "rules-v3", ["rules-v3"]),
+        OfflineProvider("offline", "Offline rubric (no AI)", None, "OFFLINE_MODEL", "rules-v4", ["rules-v4"]),
     ]
 }
 

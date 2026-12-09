@@ -129,7 +129,7 @@ def test_withdraw_by_submitter_only(client):
 def test_provider_failure_falls_back_to_offline(client, monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "fake")
 
-    def boom(self, idea, model):
+    def boom(self, idea, model, *_):
         raise RuntimeError("quota exceeded")
     monkeypatch.setattr(providers.GeminiProvider, "_evaluate", boom)
     assert client.post("/api/ideas/IDEA-004/evaluate", headers=MGR, json={"provider": "gemini"}).status_code == 202
@@ -142,7 +142,7 @@ def test_ai_unavailable_keeps_idea_and_allows_manual_review(client, monkeypatch)
     """T08: AI failure leaves the saved idea and manual review available."""
     monkeypatch.setattr("app.evaluation.service.AI_FALLBACK_TO_OFFLINE", False)
     monkeypatch.setenv("GEMINI_API_KEY", "fake")
-    monkeypatch.setattr(providers.GeminiProvider, "_evaluate", lambda self, idea, model: (_ for _ in ()).throw(TimeoutError("t")))
+    monkeypatch.setattr(providers.GeminiProvider, "_evaluate", lambda self, idea, model, *_: (_ for _ in ()).throw(TimeoutError("t")))
     client.post("/api/ideas/IDEA-005/evaluate", headers=MGR, json={"provider": "gemini"})
     d = client.get("/api/ideas/IDEA-005", headers=MGR).json()
     assert d["evaluation"]["status"] == "failed" and d["idea"]["status"] == "Submitted"
@@ -158,7 +158,7 @@ def test_choose_provider_per_run_and_admin_default(client, monkeypatch):
     from app.evaluation.offline import evaluate_offline
     calls = []
 
-    def fake(self, idea, model):
+    def fake(self, idea, model, *_):
         calls.append((self.name, model))
         return evaluate_offline(idea)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "fake")

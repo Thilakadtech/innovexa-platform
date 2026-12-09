@@ -171,6 +171,17 @@ class Evaluation(SQLModel, table=True):
     error: Optional[str] = None
     created_at: datetime = Field(default_factory=utcnow)
     completed_at: Optional[datetime] = None
+    # Assessment engine v2 (prompt-v5): the exact inputs a run used, so history stays auditable.
+    revision_id: Optional[int] = None  # IdeaRevision.id of the snapshot that was assessed
+    input_hash: Optional[str] = None  # sha256 over every input version (same hash = same inputs)
+    input_manifest: Optional[dict] = Field(default=None, sa_column=Column(JSON))  # versions + evidence sources used
+    generation_settings: Optional[dict] = Field(default=None, sa_column=Column(JSON))  # temperature, output mode...
+    validation_status: Optional[str] = None  # valid | valid_with_warnings | fallback | failed
+    validation_issues: Optional[list] = Field(default=None, sa_column=Column(JSON))  # [{level, code, message}]
+    fallback: Optional[bool] = None  # True when the offline rubric replaced a failed or invalid AI response
+    alignment_class: Optional[str] = None  # strong | moderate | weak | none | insufficient_context
+    problem_status: Optional[str] = None  # not_validated | partially_validated | validated | disputed | not_required
+    missing_criteria: Optional[list] = Field(default=None, sa_column=Column(JSON))  # criteria rated Unknown
 
 
 class ReviewAssignment(SQLModel, table=True):
@@ -292,6 +303,30 @@ class Attachment(SQLModel, table=True):
     note: Optional[str] = None  # e.g. "Scanned PDF: no text found"
     uploaded_by: str = ""
     uploaded_by_id: Optional[str] = Field(default=None, index=True)
+    created_at: datetime = Field(default_factory=utcnow)
+    # Assessment engine v2. Idea files: the revision they were attached in (None = before this was tracked).
+    linked_revision: Optional[int] = None
+    # Company documents: "context" (describes the company; default) or "evidence" (facts about real conditions:
+    # surveys, KPIs, incidents...). Evidence starts "unverified"; only an administrator can mark it verified.
+    evidence_kind: Optional[str] = None
+    validation_status: Optional[str] = None  # unverified | verified | disputed
+    verified_by: Optional[str] = None
+    verified_at: Optional[datetime] = None
+
+
+class ProblemValidation(SQLModel, table=True):
+    """Validation evidence about an idea's problem, recorded by an authorised person (never by the AI).
+    The latest record sets the idea's problem-validation status; it is not an approval or rejection."""
+    tenant_id: Optional[str] = Field(default=None, index=True, nullable=False)  # owning tenant (company)
+    id: Optional[int] = Field(default=None, primary_key=True)
+    idea_id: str = Field(index=True)
+    revision: int
+    status: str  # not_validated | partially_validated | validated | disputed | not_required
+    source: str = "other"  # hr | department_head | finance | security | engineering | customer | process_owner | pilot | measurement | other
+    note: str = Field(sa_column=Column(Text, nullable=False))  # what was checked and found
+    actor_id: str
+    actor_name: str
+    actor_role: str = ""
     created_at: datetime = Field(default_factory=utcnow)
 
 
