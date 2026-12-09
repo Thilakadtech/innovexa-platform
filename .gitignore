@@ -5,3 +5,4 @@ __pycache__/
 dist/
 .venv/
 tsconfig.tsbuildinfo
+e2e-screens/

@@ -102,7 +102,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       </aside>
       <main className="min-w-0 flex-1">
-        {demoMode && (
+        {demoMode && !user.password_login && (
           <div role="status" className="border-b border-amber-200 bg-amber-50 px-6 py-1.5 text-xs text-amber-900">
             Demo mode: you picked a demo identity, which is not a real sign-in. Use fictional data only.
           </div>
