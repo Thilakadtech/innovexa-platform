@@ -35,12 +35,17 @@ export default function LoginPage() {
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
+    // If the backend does not answer within 8 s, say so instead of silently hiding the demo list.
+    const timer = setTimeout(() => setError((e) => e || "The backend is not responding"), 8000)
     apiFetch<{ demo_mode: boolean }>("/api/auth/config")
       .then((c) => {
+        clearTimeout(timer)
+        setError("")
         setDemoMode(c.demo_mode)
         if (c.demo_mode) apiFetch<User[]>("/api/users").then(setUsers).catch((e) => setError(e.message))
       })
-      .catch((e) => setError(e.message))
+      .catch((e) => { clearTimeout(timer); setError(e.message) })
+    return () => clearTimeout(timer)
   }, [])
 
   const signIn = async (e: React.FormEvent) => {
