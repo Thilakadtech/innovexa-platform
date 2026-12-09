@@ -180,13 +180,13 @@ export default function IdeaPage() {
             <TabsList className="bg-transparent h-auto w-full justify-start gap-1 overflow-x-auto rounded-none border-b p-0">
               {[
                 ["overview", "Overview", null],
-                ["ai", "AI assessment", d.evaluation?.status === "pending" ? "…" : null],
+                ["ai", "AI", d.evaluation?.status === "pending" ? "…" : null],
                 ["reviews", "Reviews", pendingReviews || null],
                 ["discussion", "Discussion", d.comments.length || null],
                 ["activity", "Activity", null],
               ].map(([v, label, n]) => (
                 <TabsTrigger key={v as string} value={v as string}
-                  className="data-[state=active]:border-brand data-[state=active]:text-navy text-muted-foreground -mb-px h-10 flex-none rounded-none border-0 border-b-2 border-transparent px-3 font-medium data-[state=active]:bg-transparent data-[state=active]:shadow-none">
+                  className="data-[state=active]:border-brand data-[state=active]:text-navy text-muted-foreground -mb-px h-10 flex-1 rounded-none sm:flex-none border-0 border-b-2 border-transparent px-2 text-[13px] font-medium sm:px-3 sm:text-sm data-[state=active]:bg-transparent data-[state=active]:shadow-none">
                   {label}{n != null && <span className="bg-muted text-muted-foreground ml-1.5 rounded-full px-1.5 text-[11px] tabular-nums">{n}</span>}
                 </TabsTrigger>
               ))}
