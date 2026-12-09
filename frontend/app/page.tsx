@@ -55,7 +55,11 @@ export default function LoginPage() {
         clearTimeout(timer)
         setError("")
         setDemoMode(c.demo_mode)
-        if (c.demo_mode) apiFetch<User[]>("/api/users").then(setUsers).catch((e) => setError(e.message))
+        // The picker lists every demo identity, so ask anonymously: with a remembered identity (or a
+        // session cookie) the backend would answer with that person's own company only.
+        if (c.demo_mode) fetch(`${API_URL}/api/users`, { cache: "no-store", credentials: "omit" })
+          .then(async (r) => { if (!r.ok) throw new Error(`Could not load demo people (${r.status})`); setUsers(await r.json() as User[]) })
+          .catch((e) => setError(e.message))
       })
       .catch((e) => { clearTimeout(timer); setError(e.message) })
     return () => clearTimeout(timer)

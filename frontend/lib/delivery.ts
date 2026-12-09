@@ -116,4 +116,8 @@ export const inr = (n: number | null | undefined) => (n == null ? "–" : "INR "
 export const pct = (v: number | null | undefined) => (v == null ? "–" : `${Math.round(v)}%`);
 export const fmtDate = (s: string | null | undefined) =>
   s ? new Date(s + "T00:00:00").toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "–";
-export const todayIso = () => new Date().toISOString().slice(0, 10);
+// The person's local date (toISOString would give the UTC date, a day off in IST before 05:30).
+export const todayIso = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};

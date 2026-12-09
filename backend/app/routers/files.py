@@ -181,7 +181,12 @@ def _run(session: Session, system: str, user_prompt: str, schema):
         if p.name == "offline":
             return None, None, "No AI model is connected, so the text was pulled from your files. Edit it as needed."
         try:
-            return p.generate(system, user_prompt, schema, model), p.label, None
+            out = p.generate(system, user_prompt, schema, model)
+            if not any(v not in (None, "", [], {}) for v in out.model_dump().values()):
+                # Every field has a default, so a reply in the wrong shape still parses: as all blanks.
+                log.warning("Document summary from %s came back empty", p.name)
+                return None, None, f"{p.label} returned an empty draft, so the text was pulled from your files instead."
+            return out, p.label, None
         except Exception as e:  # noqa: BLE001 (any provider failure falls back, never blocks)
             log.warning("Document summary failed with %s: %s", p.name, type(e).__name__)
             return None, None, f"{p.label} could not summarise the files, so the text was pulled from them instead."

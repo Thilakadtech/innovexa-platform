@@ -398,8 +398,18 @@ def set_routing(idea_id: str, body: RoutingIn, user: Actor = Depends(current_use
     for d in review_depts:
         if d not in have_dept:
             session.add(ReviewAssignment(idea_id=idea_id, kind="department", department=d, assigned_by=user.name))
-    areas = list(body.sme_areas)
-    if route.get("sme_required") and not areas and not have_sme:
+    areas = list(dict.fromkeys(body.sme_areas))
+    specialists = {u.sme_area for u in session.exec(select(User)).all()
+                   if u.is_active and Role.SME in (u.roles or []) and u.sme_area}
+    missing = [a for a in areas if a not in specialists and a not in have_sme]
+    if missing:  # nobody could ever submit it, so the idea would be stuck in review
+        raise HTTPException(422, f"No {' or '.join(missing)} specialist is set up in this company yet. "
+                                 "Ask your admin to give someone that specialist area, or choose another consult.")
+    for a in rows:  # drop pending consults that were deselected (submitted ones are kept)
+        if a.kind == "sme" and a.sme_area not in areas and a.status == "pending":
+            session.delete(a)
+            have_sme.discard(a.sme_area)
+    if route.get("sme_required") and not areas and not have_sme and "security" in specialists:
         areas = ["security"]  # GUESS: high risk / privacy defaults to a security specialist
     for area in areas:
         if area not in have_sme:
