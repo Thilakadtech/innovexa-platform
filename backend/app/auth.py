@@ -114,9 +114,20 @@ def granted_ids(session: Session, actor: Actor) -> set[str]:
     return ids
 
 
+IDEA_ROLES = (Role.EMP, Role.REV, Role.SME, Role.DEP, Role.LDR, Role.OWN)
+
+
+def works_with_ideas(actor: Actor) -> bool:
+    """Administrator-only (and platform) accounts manage the workspace but never see ideas."""
+    return actor.has(*IDEA_ROLES)
+
+
 def can_view(session: Session, actor: Actor, idea: Idea, _granted: Optional[set] = None) -> bool:
-    """Normal ideas are company-discoverable. Sensitive ideas: contributor plus explicitly
-    authorised reviewers, approvers and owners. Admin and leadership get no implicit access."""
+    """Normal ideas are company-discoverable to anyone with an idea role. Sensitive ideas: contributor
+    plus explicitly authorised reviewers, approvers and owners. Admin and leadership get no implicit
+    access, and an administrator-only account sees no ideas at all."""
+    if not works_with_ideas(actor):
+        return False
     if (idea.visibility or "normal") != "sensitive":
         return True
     if is_submitter(actor, idea) or actor.id in TRIAGE_USER_IDS:
@@ -127,6 +138,8 @@ def can_view(session: Session, actor: Actor, idea: Idea, _granted: Optional[set]
 
 def hidden_idea_ids(session: Session, actor: Actor) -> set[str]:
     """Sensitive ideas this user may not see (excluded from lists, search, similarity, dashboards)."""
+    if not works_with_ideas(actor):
+        return set(session.exec(select(Idea.id)).all())
     granted = granted_ids(session, actor)
     sens = session.exec(select(Idea).where(Idea.visibility == "sensitive")).all()
     return {i.id for i in sens if not can_view(session, actor, i, granted)}

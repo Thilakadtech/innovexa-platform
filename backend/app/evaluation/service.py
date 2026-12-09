@@ -9,11 +9,13 @@ from sqlmodel import Session
 
 from ..company import active_profile, as_dict, priorities, reference_pattern
 from ..departments import idea_departments
+from ..rubric import active_rubric, find_version
+from ..secrets_store import company_credentials
 from ..config import AI_ACTOR, AI_FALLBACK_TO_OFFLINE, CRITERIA, DEPARTMENTS, IDEA_TYPE_KEYS, PROMPT_VERSION, RUBRIC_VERSION
 from ..models import Evaluation, HistoryEvent, Idea, utcnow
 from ..tenancy import bind_tenant
 from .providers import PROVIDERS, resolve
-from .schema import AIReport
+from .schema import AIReport, CriterionRating
 
 log = logging.getLogger(__name__)
 WEIGHTS = {c["key"]: c["weight"] for c in CRITERIA}
@@ -21,16 +23,17 @@ IDEA_FIELDS = ("title", "department", "description", "expected_impact", "problem
                "affected_people", "evidence", "target_customer", "market_opportunity", "revenue_model")
 
 
-def compute_score(report: AIReport) -> Optional[float]:
-    """Rubric v1: sum(weight x rating / 5), one decimal. None ("Incomplete assessment") if any
-    criterion is Unknown. Never taken from the model."""
+def compute_score(report: AIReport, criteria: Optional[list[dict]] = None) -> Optional[float]:
+    """sum(weight x rating / 5) over the rubric's criteria, one decimal. None ("Incomplete assessment")
+    if any criterion is Unknown. Never taken from the model. `criteria` = the company's rubric version."""
+    w = {c["key"]: float(c["weight"]) for c in criteria} if criteria else WEIGHTS
     by_key = {c.key: c.rating for c in report.criteria}
-    missing = set(WEIGHTS) - set(by_key)
+    missing = set(w) - set(by_key)
     if missing:
         raise ValueError(f"Assessment is missing criteria: {sorted(missing)}")
-    if any(by_key[k] is None for k in WEIGHTS):
+    if any(by_key[k] is None for k in w):
         return None
-    return round(sum(WEIGHTS[k] * by_key[k] / 5 for k in WEIGHTS), 1)
+    return round(sum(w[k] * by_key[k] / 5 for k in w), 1)
 
 
 # Backwards-compatible name used by older modules.
@@ -46,6 +49,12 @@ def sanitise(report: AIReport, idea_id: str, profile: Optional[dict] = None) -> 
         c.references = [r for r in dict.fromkeys(c.references)
                         if ok.match(r) and (".priority-" not in r or r.split(".")[-1] in ids)]
     report.strategic_priorities = [p for p in report.strategic_priorities if p.priority_id in ids]
+    rubric = profile.get("rubric") if profile else None
+    if rubric:  # keep the company's criteria only, in its order; one this evaluator did not rate is Unknown
+        got = {c.key: c for c in report.criteria}
+        report.criteria = [got.get(c["key"]) or CriterionRating(
+            key=c["key"], rating=None, rationale="Not assessed by this evaluator (a live AI model can rate custom criteria).",
+            references=[], confidence="low") for c in rubric]
     report.suggested_departments = [d for d in report.suggested_departments if d.department in (profile.get("departments") or DEPARTMENTS)]
     return report
 
@@ -67,7 +76,7 @@ def idea_fields(idea: Idea, profile: Optional[dict] = None) -> dict:
 
 def create_pending(session: Session, idea: Idea, provider: Optional[str]) -> Evaluation:
     ev = Evaluation(idea_id=idea.id, revision=idea.revision, requested_provider=provider or "auto",
-                    rubric_version=RUBRIC_VERSION, prompt_version=PROMPT_VERSION)
+                    rubric_version=active_rubric(session)["version"], prompt_version=PROMPT_VERSION)
     session.add(ev)
     session.commit()
     session.refresh(ev)
@@ -79,7 +88,7 @@ def store_report(ev: Evaluation, report: AIReport, profile: Optional[dict] = Non
     if profile:
         ev.profile_version = profile.get("version")
     ev.report = report.model_dump()
-    ev.weighted_score = compute_score(report)
+    ev.weighted_score = compute_score(report, profile.get("rubric") if profile else None)
     ev.complete = ev.weighted_score is not None
 
 
@@ -97,26 +106,29 @@ def run_evaluation(engine, evaluation_id: int, provider: Optional[str] = None, m
         idea = session.get(Idea, ev.idea_id)
         profile = as_dict(active_profile(session))
         profile["departments"] = idea_departments(session)
+        rv = find_version(session, ev.rubric_version) or active_rubric(session)
+        profile["rubric"] = rv["criteria"]
         fields = idea_fields(idea, profile)
         note = None
-        try:
-            p = resolve(provider or ev.requested_provider)
-            used_model = p.model(model)
+        with company_credentials(session):
             try:
-                report = p.evaluate(fields, model)
-            except Exception as exc:  # provider failure
-                if not AI_FALLBACK_TO_OFFLINE or p.name == "offline":
-                    raise
-                log.warning("Provider %s failed, using offline rubric: %s", p.name, exc)
-                note = f"{p.label} failed ({type(exc).__name__}: {str(exc)[:200]}); offline rubric used instead."
-                p = PROVIDERS["offline"]
-                used_model = p.model()
-                report = p.evaluate(fields)
-            store_report(ev, report, profile)
-            ev.provider, ev.model, ev.status, ev.error = p.name, used_model, "done", note
-        except Exception as exc:
-            log.exception("Evaluation %s failed", evaluation_id)
-            ev.status, ev.error = "failed", f"{type(exc).__name__}: {str(exc)[:500]}"
+                p = resolve(provider or ev.requested_provider)
+                used_model = p.model(model)
+                try:
+                    report = p.evaluate(fields, model)
+                except Exception as exc:  # provider failure
+                    if not AI_FALLBACK_TO_OFFLINE or p.name == "offline":
+                        raise
+                    log.warning("Provider %s failed, using offline rubric: %s", p.name, exc)
+                    note = f"{p.label} failed ({type(exc).__name__}: {str(exc)[:200]}); offline rubric used instead."
+                    p = PROVIDERS["offline"]
+                    used_model = p.model()
+                    report = p.evaluate(fields)
+                store_report(ev, report, profile)
+                ev.provider, ev.model, ev.status, ev.error = p.name, used_model, "done", note
+            except Exception as exc:
+                log.exception("Evaluation %s failed", evaluation_id)
+                ev.status, ev.error = "failed", f"{type(exc).__name__}: {str(exc)[:500]}"
         ev.completed_at = utcnow()
         session.add(ev)
         session.add(HistoryEvent(

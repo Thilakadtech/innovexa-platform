@@ -11,3 +11,6 @@ openai>=1.50
 
 pytest>=8
 alembic>=1.13
+# Company API keys are encrypted at rest; PDF text extraction for attachments
+cryptography>=42
+pypdf>=5.0

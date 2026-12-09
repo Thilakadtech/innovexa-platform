@@ -26,7 +26,8 @@ def test_targets_provisional_until_independent_approval(demo):
 
 def test_data_quality_lists_gaps_with_provisional_thresholds(demo):
     assert demo.get("/api/delivery/data-quality", headers=EMP).status_code == 403
-    d = demo.get("/api/delivery/data-quality", headers=ADMIN).json()
+    assert demo.get("/api/delivery/data-quality", headers=ADMIN).status_code == 403  # admin-only: no idea records
+    d = demo.get("/api/delivery/data-quality", headers=SUNITA).json()
     assert "provisional" in d["thresholds"]["status"]
     assert d["counts"].get("provisional_target", 0) >= 1
     assert all(set(x) == {"kind", "ref", "detail"} for x in d["issues"])

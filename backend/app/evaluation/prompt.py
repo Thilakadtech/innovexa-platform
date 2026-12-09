@@ -8,9 +8,14 @@ from typing import Optional
 from ..company import DEFAULT_PROFILE, prompt_block, source
 from ..config import CRITERIA, DEPARTMENTS, IDEA_TYPES
 
-RUBRIC = "\n".join(
-    f"- {c['key']} ({c['label']}, weight {c['weight']}%): 1 = {c['anchors'][0]}; 3 = {c['anchors'][1]}; "
-    f"5 = {c['anchors'][2]}" for c in CRITERIA)
+def rubric_text(criteria: list[dict]) -> str:
+    return "\n".join(
+        f"- {c['key']} ({c['label']}, weight {c['weight']:g}%): "
+        + (f"{c['description']}. " if c.get("description") else "")
+        + f"1 = {c['anchors'][0]}; 3 = {c['anchors'][1]}; 5 = {c['anchors'][2]}" for c in criteria)
+
+
+RUBRIC = rubric_text(CRITERIA)
 TYPES = "\n".join(f"- {t['key']}: {t['label']} ({t['hint']})" for t in IDEA_TYPES)
 
 
@@ -33,9 +38,10 @@ Idea types:
 {TYPES}
 Use the contributor's idea_type if given; otherwise pick the closest and return it as idea_type.
 
-Rubric v1. Rate each criterion 1-5 (5 is most favourable; intermediate ratings interpolate), or null
+Rubric. Rate each criterion 1-5 (5 is most favourable; intermediate ratings interpolate), or null
 (Unknown) when the submission does not give enough evidence. Missing evidence is NOT a low rating.
-{RUBRIC}
+{rubric_text((profile or {}).get("rubric") or CRITERIA)}
+Return exactly one entry in `criteria` for each key above, using those keys.
 Distinguish gross impact from cost effectiveness, and effort from feasibility.
 Read the criteria through the idea type:
 - internal_improvement: impact = time, cost, quality or wellbeing gains inside the company.

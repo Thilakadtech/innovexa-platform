@@ -196,9 +196,12 @@ def test_t09_threshold_change_reroutes_pending_only(client):
     assert client.post("/api/ideas/IDEA-008/reroute", headers=MGR, json={"reason": "again"}).status_code == 409
     dec = client.get("/api/ideas/IDEA-006", headers=MGR).json()["decisions"][-1]
     assert dec["policy_version"] == 1 and dec["route"] == "department_head"  # history unchanged
-    log = client.get("/api/audit", headers=ADMIN).json()
+    log = client.get("/api/audit", headers=MGR).json()
     assert log[0]["kind"] == "routing" and "Re-routed from policy v1" in log[0]["note"]
     assert any(e["kind"] == "policy_changed" and "v2" in e["note"] for e in log)
+    admin_log = client.get("/api/audit", headers=ADMIN).json()  # admin-only: workspace events, no idea activity
+    assert admin_log and all(e["idea_id"] is None for e in admin_log)
+    assert any(e["kind"] == "policy_changed" for e in admin_log)
     assert client.get("/api/audit", headers=EMP).status_code == 403
 
 

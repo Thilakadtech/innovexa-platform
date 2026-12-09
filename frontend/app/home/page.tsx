@@ -71,7 +71,7 @@ export default function HomePage() {
 
   useEffect(() => {
     if (!user) return
-    apiFetch<IdeaSummary[]>("/api/ideas?mine=true").then(setMine).catch(() => setMine([]))
+    if (hasRole(user, "EMP")) apiFetch<IdeaSummary[]>("/api/ideas?mine=true").then(setMine).catch(() => setMine([]))
     if (reviewer) apiFetch<IdeaSummary[]>("/api/ideas").then(setIdeas).catch(() => setIdeas([]))
     if (admin) apiFetch<SetupView>("/api/tenant/setup").then(setSetup).catch(() => {})
     if (owner) deliveryApi.initiatives().then((r) => setInits(r.filter((x) => x.owner_id === user.id))).catch(() => setInits([]))

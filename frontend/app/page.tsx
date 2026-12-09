@@ -1,7 +1,8 @@
 "use client"
 
 import { useRouter } from "next/navigation"
-import { useEffect, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
+import { Building2, Check, ShieldCheck } from "lucide-react"
 import { BrandMark } from "@/components/brand"
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
@@ -16,11 +17,11 @@ import type { RoleCode, User } from "@/lib/types"
 // Seeded fictional identities come from the backend (GET /api/users). The backend resolves
 // roles from the id; picking a user here grants nothing by itself.
 const GROUPS: { label: string; hint: string; match: (u: User) => boolean }[] = [
-  { label: "Employees", hint: "Submit and track ideas", match: (u) => u.roles.length === 1 && u.roles[0] === "EMP" },
+  { label: "Employees", hint: "Submit and track ideas", match: (u) => !has(u, "REV", "SME", "DEP", "LDR", "OWN", "ADM", "PLT") },
   { label: "Reviewers & specialists", hint: "Triage, department and SME reviews", match: (u) => has(u, "REV", "SME") && !has(u, "DEP", "LDR") },
   { label: "Approvers", hint: "Department heads and leadership", match: (u) => has(u, "DEP", "LDR") },
   { label: "Owners & admins", hint: "Delivery and company settings", match: (u) => !has(u, "REV", "SME", "DEP", "LDR") && has(u, "OWN", "ADM") },
-  { label: "Innovexa platform", hint: "Create companies", match: (u) => has(u, "PLT") },
+  { label: "Platform operators", hint: "Create and manage companies", match: (u) => has(u, "PLT") },
 ]
 const has = (u: User, ...r: RoleCode[]) => r.some((x) => u.roles.includes(x))
 
@@ -33,6 +34,18 @@ export default function LoginPage() {
   const [password, setPassword] = useState("")
   const [loginError, setLoginError] = useState("")
   const [busy, setBusy] = useState(false)
+  const [picked, setCompany] = useState("")
+  const companies = useMemo(() => {
+    const m = new Map<string, { name: string; count: number; platform: boolean }>()
+    for (const u of users ?? []) {
+      const name = u.tenant_name ?? "Workspace"
+      const c = m.get(name) ?? { name, count: 0, platform: u.roles.includes("PLT") }
+      c.count += 1
+      m.set(name, c)
+    }
+    return [...m.values()].sort((a, b) => Number(a.platform) - Number(b.platform) || a.name.localeCompare(b.name))
+  }, [users])
+  const company = picked || companies[0]?.name || ""
 
   useEffect(() => {
     // If the backend does not answer within 8 s, say so instead of silently hiding the demo list.
@@ -93,8 +106,8 @@ export default function LoginPage() {
               <AlertDescription>{error}. Is the backend running at {API_URL}?</AlertDescription>
             </Alert>
           )}
-          <h2 className="text-2xl font-semibold tracking-tight">Sign in</h2>
-          <p className="text-muted-foreground mt-1 mb-6 text-sm">Welcome back.</p>
+          <h2 className="text-2xl font-semibold tracking-tight">Sign in to your company workspace</h2>
+          <p className="text-muted-foreground mt-1 mb-6 text-sm">Your email decides which company opens. You only ever see your own company&apos;s data.</p>
           <form onSubmit={signIn} className="space-y-4">
             <div className="space-y-1.5">
               <Label htmlFor="email">Work email</Label>
@@ -116,35 +129,61 @@ export default function LoginPage() {
           <div className="mt-12 w-full max-w-3xl">
             <div className="mb-4 flex items-center gap-3">
               <div className="h-px flex-1 bg-border" />
-              <span className="text-muted-foreground text-xs font-medium tracking-wider uppercase">Or try a demo identity</span>
+              <span className="text-muted-foreground text-xs font-medium tracking-wider uppercase">Or try a demo workspace</span>
               <div className="h-px flex-1 bg-border" />
             </div>
             {!users && !error && <p className="text-muted-foreground text-center text-sm">Loading…</p>}
-            <div className="space-y-5">
-              {users && GROUPS.map((g) => {
-                const list = users.filter(g.match)
-                if (!list.length) return null
-                return (
-                  <section key={g.label}>
-                    <h3 className="mb-2 text-sm font-semibold">{g.label} <span className="text-muted-foreground font-normal">· {g.hint}</span></h3>
-                    <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                      {list.map((u) => (
-                        <button key={u.id} onClick={() => go(u)}
-                          className="bg-card hover:border-brand hover:bg-accent focus-visible:ring-ring cursor-pointer rounded-xl border p-3 text-left transition-colors focus-visible:ring-2 focus-visible:outline-none">
-                          <div className="text-sm font-medium">{u.name}</div>
-                          <div className="text-muted-foreground truncate text-xs">{u.title ? `${u.title} · ` : ""}{u.department}</div>
-                          <div className="mt-1.5 flex flex-wrap gap-1">
-                            {u.roles.filter((r) => r !== "EMP" || u.roles.length === 1).map((r) => (
-                              <Badge key={r} variant="neutral" className="text-[10px]">{ROLE_LABELS[r]}</Badge>
-                            ))}
-                          </div>
-                        </button>
-                      ))}
-                    </div>
-                  </section>
-                )
-              })}
-            </div>
+            {users && (
+              <>
+                <h3 className="mb-2 text-sm font-semibold">1. Choose a company</h3>
+                <div role="radiogroup" aria-label="Company workspace" className="mb-6 grid gap-2 sm:grid-cols-2">
+                  {companies.map((c) => {
+                    const active = c.name === company
+                    return (
+                      <button key={c.name} role="radio" aria-checked={active} onClick={() => setCompany(c.name)}
+                        className={`focus-visible:ring-ring flex cursor-pointer items-center gap-3 rounded-xl border p-3 text-left transition-colors focus-visible:ring-2 focus-visible:outline-none ${active ? "border-navy bg-navy text-white" : "bg-card hover:border-brand"}`}>
+                        <span className={`flex size-10 shrink-0 items-center justify-center rounded-lg ${active ? "bg-white/15" : "bg-muted"}`}>
+                          {c.platform ? <ShieldCheck className="size-5" aria-hidden /> : <Building2 className="size-5" aria-hidden />}
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm font-semibold">{c.name}</span>
+                          <span className={`block text-xs ${active ? "text-white/75" : "text-muted-foreground"}`}>
+                            {c.platform ? "Runs Innovexa for all companies" : `Fictional demo company · ${c.count} people`}
+                          </span>
+                        </span>
+                        {active && <Check className="size-4 shrink-0" aria-hidden />}
+                      </button>
+                    )
+                  })}
+                </div>
+                <h3 className="mb-2 text-sm font-semibold">2. Sign in as someone at {company}</h3>
+                <div className="space-y-5">
+                  {GROUPS.map((g) => {
+                    const list = users.filter((u) => u.tenant_name === company).filter(g.match)
+                    if (!list.length) return null
+                    return (
+                      <section key={g.label}>
+                        <h4 className="text-muted-foreground mb-2 text-xs font-medium">{g.label} · {g.hint}</h4>
+                        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                          {list.map((u) => (
+                            <button key={u.id} onClick={() => go(u)}
+                              className="bg-card hover:border-brand hover:bg-accent focus-visible:ring-ring cursor-pointer rounded-xl border p-3 text-left transition-colors focus-visible:ring-2 focus-visible:outline-none">
+                              <div className="text-sm font-medium">{u.name}</div>
+                              <div className="text-muted-foreground truncate text-xs">{u.title ? `${u.title} · ` : ""}{u.department}</div>
+                              <div className="mt-1.5 flex flex-wrap gap-1">
+                                {u.roles.map((r) => (
+                                  <Badge key={r} variant="neutral" className="text-[10px]">{ROLE_LABELS[r]}</Badge>
+                                ))}
+                              </div>
+                            </button>
+                          ))}
+                        </div>
+                      </section>
+                    )
+                  })}
+                </div>
+              </>
+            )}
             <p className="text-muted-foreground mt-4 text-center text-xs">Demo identities are fictional and not a real sign-in.</p>
           </div>
         )}

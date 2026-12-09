@@ -9,6 +9,9 @@ os.environ["DATABASE_URL"] = os.environ["TEST_DATABASE_URL"]  # never the dev da
 os.environ["SEED_MODE"] = "fresh"
 os.environ["LLM_PROVIDER"] = "offline"
 os.environ.setdefault("TRACKING_TODAY", "2027-01-15")
+os.environ.setdefault("SECRET_KEY", "test-secret-key-not-for-production")
+import tempfile  # noqa: E402
+os.environ.setdefault("UPLOAD_DIR", tempfile.mkdtemp(prefix="innovexa-uploads-"))
 for k in ("GEMINI_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY"):
     os.environ[k] = ""  # blank (not unset) so backend/.env cannot re-add real keys in tests
 

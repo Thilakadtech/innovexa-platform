@@ -269,3 +269,23 @@ class AppSetting(SQLModel, table=True):
     tenant_id: Optional[str] = Field(default=None, primary_key=True)  # owning tenant (company)
     key: str = Field(primary_key=True)
     value: Optional[str] = None
+
+
+class Attachment(SQLModel, table=True):
+    """An uploaded file: supporting documents on an idea, or company documents behind the profile.
+    The original file is kept on disk (backend/uploads/<tenant>/<id>); only the extracted text is
+    stored here so the AI can summarise it. Idea attachments follow the idea's visibility."""
+    tenant_id: Optional[str] = Field(default=None, index=True, nullable=False)  # owning tenant (company)
+    id: str = Field(primary_key=True)  # att-<random>
+    purpose: str = Field(default="idea", index=True)  # idea | company
+    idea_id: Optional[str] = Field(default=None, index=True)  # set when the idea is submitted
+    filename: str
+    content_type: str = ""
+    size: int = 0
+    sha256: str = ""
+    text: Optional[str] = Field(default=None, sa_column=Column(Text))  # extracted text (capped)
+    text_chars: int = 0
+    note: Optional[str] = None  # e.g. "Scanned PDF: no text found"
+    uploaded_by: str = ""
+    uploaded_by_id: Optional[str] = Field(default=None, index=True)
+    created_at: datetime = Field(default_factory=utcnow)

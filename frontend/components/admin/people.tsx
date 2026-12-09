@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useState } from "react"
-import { Copy, Link2, MoreHorizontal, Search, UserPlus } from "lucide-react"
+import { Check, Copy, Link2, MoreHorizontal, Search, UserPlus } from "lucide-react"
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
@@ -15,6 +15,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { apiFetch, getSession } from "@/lib/api"
 import { ROLE_HELP, ROLE_LABELS } from "@/lib/format"
+import { ROLE_MATRIX } from "@/lib/access"
 
 interface Person {
   id: string
@@ -39,7 +40,7 @@ const STATUS: Record<Person["status"], { label: string; v: "success" | "info" | 
 function RolePicker({ roles, value, onChange }: { roles: PeopleView["roles"]; value: string[]; onChange: (v: string[]) => void }) {
   return (
     <div className="grid gap-2 sm:grid-cols-2">
-      {roles.filter((r) => r.code !== "EMP").map((r) => {
+      {roles.map((r) => {
         const on = value.includes(r.code)
         return (
           <label key={r.code} className={`flex cursor-pointer gap-3 rounded-lg border p-3 transition-colors ${on ? "border-orange-300 bg-accent" : "hover:bg-muted/60"}`}>
@@ -54,11 +55,11 @@ function RolePicker({ roles, value, onChange }: { roles: PeopleView["roles"]; va
 }
 
 function RoleChips({ roles }: { roles: string[] }) {
-  const shown = roles.filter((r) => r !== "EMP" || roles.length === 1)
+  const shown = roles
   return <div className="flex flex-wrap gap-1">{shown.map((r) => <Badge key={r} variant={r === "ADM" ? "info" : "neutral"}>{ROLE_LABELS[r] ?? r}</Badge>)}</div>
 }
 
-const EMPTY = { name: "", email: "", department: "", title: "", roles: [] as string[] }
+const EMPTY = { name: "", email: "", department: "", title: "", roles: ["EMP"] as string[] }
 
 /** Company Admin: invite people, assign roles, suspend or reactivate. Nobody is ever deleted. */
 export function PeopleCard() {
@@ -178,14 +179,14 @@ export function PeopleCard() {
       <Dialog open={inviting} onOpenChange={setInviting}>
         <DialogContent className="max-h-[90vh] overflow-y-auto rounded-2xl sm:max-w-2xl">
           <DialogHeader><DialogTitle>Invite a person</DialogTitle>
-            <DialogDescription>Everyone can submit ideas. Add the roles they need.</DialogDescription></DialogHeader>
+            <DialogDescription>Pick what they can do. Employee lets them submit and browse ideas; an administrator-only account sees no ideas.</DialogDescription></DialogHeader>
           {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
           {noDepts && <Alert><AlertDescription>Add your departments first (Company profile), so people can be placed in them.</AlertDescription></Alert>}
           <form id="invite-form" className="grid gap-4 sm:grid-cols-2" onSubmit={async (e) => {
             e.preventDefault()
             await run(async () => {
               const r = await apiFetch<{ person: Person; invite_path: string }>("/api/tenant/people", {
-                method: "POST", body: JSON.stringify({ ...form, roles: ["EMP", ...form.roles] }),
+                method: "POST", body: JSON.stringify({ ...form, roles: form.roles }),
               })
               showLink(r.person.name, r.invite_path)
               setInviting(false)
@@ -207,7 +208,7 @@ export function PeopleCard() {
           </form>
           <DialogFooter>
             <Button variant="outline" onClick={() => setInviting(false)}>Cancel</Button>
-            <Button type="submit" form="invite-form" disabled={busy || !form.department}>Create invitation</Button>
+            <Button type="submit" form="invite-form" disabled={busy || !form.department || !form.roles.length}>Create invitation</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -231,7 +232,7 @@ export function PeopleCard() {
             </div>
             <DialogFooter>
               <Button variant="outline" onClick={() => setEditing(null)}>Cancel</Button>
-              <Button disabled={busy} onClick={async () => {
+              <Button disabled={busy || !editing.roles.length} onClick={async () => {
                 const ok = await run(() => apiFetch(`/api/tenant/people/${editing.id}`, { method: "PUT", body: JSON.stringify({
                   department: editing.department, title: editing.title, roles: editing.roles }) }))
                 if (ok) setEditing(null)
@@ -240,6 +241,32 @@ export function PeopleCard() {
           </DialogContent>
         )}
       </Dialog>
+      <RoleMatrix />
     </div>
+  )
+}
+
+function RoleMatrix() {
+  const roles = ["EMP", "REV", "SME", "DEP", "LDR", "OWN", "ADM"] as const
+  return (
+    <details className="bg-card rounded-xl border">
+      <summary className="cursor-pointer px-4 py-3 text-sm font-semibold">What each role can do</summary>
+      <div className="overflow-x-auto px-4 pb-4">
+        <table className="w-full min-w-[560px] text-sm">
+          <thead><tr className="text-muted-foreground text-xs">
+            <th className="py-2 text-left font-medium">Can…</th>
+            {roles.map((r) => <th key={r} className="px-1 py-2 font-medium">{ROLE_LABELS[r]}</th>)}
+          </tr></thead>
+          <tbody>{ROLE_MATRIX.map((row) => (
+            <tr key={row.area} className="border-t">
+              <td className="py-2 pr-2">{row.area}</td>
+              {roles.map((r) => <td key={r} className="text-center">{row.roles.includes(r)
+                ? <Check className="text-success mx-auto size-4" aria-label="yes" /> : <span className="text-muted-foreground" aria-label="no">–</span>}</td>)}
+            </tr>))}
+          </tbody>
+        </table>
+        <p className="text-muted-foreground mt-2 text-xs">Sensitive ideas are only visible to their contributor and the people reviewing them, whatever the role.</p>
+      </div>
+    </details>
   )
 }

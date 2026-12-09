@@ -30,7 +30,19 @@ class Provider:
     suggested_models: list[str] = field(default_factory=list)
 
     def api_key(self) -> Optional[str]:
-        return os.getenv(self.key_env) if self.key_env else None
+        """The current company's own key (Admin > AI model) first, then the server's environment key."""
+        if not self.key_env:
+            return None
+        from ..secrets_store import current
+        return current(self.name).get("api_key") or os.getenv(self.key_env)
+
+    def key_source(self) -> Optional[str]:
+        if not self.key_env:
+            return None
+        from ..secrets_store import current
+        if current(self.name).get("api_key"):
+            return "company"
+        return "server" if os.getenv(self.key_env) else None
 
     def configured(self) -> bool:
         return self.key_env is None or bool(self.api_key())
@@ -46,19 +58,31 @@ class Provider:
             raise ProviderError(f"No model set for {self.label}: set {self.model_env} or choose one")
         return self._evaluate(idea, m)
 
-    def _evaluate(self, idea: dict, model: str) -> AIReport:  # pragma: no cover
+    def _evaluate(self, idea: dict, model: str) -> AIReport:
+        return self._generate(system_prompt(idea.get("_profile")), user_prompt(idea), AIReport, model)
+
+    def generate(self, system: str, user: str, schema, model: Optional[str] = None):
+        """Structured output for any pydantic schema (used for document summaries)."""
+        if not self.configured():
+            raise ProviderError(f"{self.label} is not configured")
+        m = self.model(model)
+        if not m:
+            raise ProviderError(f"No model set for {self.label}")
+        return self._generate(system, user, schema, m)
+
+    def _generate(self, system: str, user: str, schema, model: str):  # pragma: no cover
         raise NotImplementedError
 
     def info(self) -> dict:
         return {
             "name": self.name, "label": self.label, "configured": self.configured(),
-            "key_env": self.key_env, "default_model": self.model(),
+            "key_env": self.key_env, "default_model": self.model(), "key_source": self.key_source(),
             "suggested_models": self.suggested_models,
         }
 
 
 class GeminiProvider(Provider):
-    def _evaluate(self, idea: dict, model: str) -> AIReport:
+    def _generate(self, system: str, user: str, schema, model: str):
         from google import genai
         from google.genai import types
 
@@ -69,11 +93,11 @@ class GeminiProvider(Provider):
             try:
                 resp = client.models.generate_content(
                     model=model,
-                    contents=user_prompt(idea),
+                    contents=user,
                     config=types.GenerateContentConfig(
-                        system_instruction=system_prompt(idea.get("_profile")),
+                        system_instruction=system,
                         response_mime_type="application/json",
-                        response_json_schema=AIReport.model_json_schema(),
+                        response_json_schema=schema.model_json_schema(),
                     ),
                 )
                 break
@@ -83,21 +107,16 @@ class GeminiProvider(Provider):
             raise ProviderError(f"Gemini call failed after {AI_MAX_RETRIES + 1} attempts: {last}")
         if not resp.text:
             raise ProviderError("Gemini returned an empty response")
-        return AIReport.model_validate_json(resp.text)
+        return schema.model_validate_json(resp.text)
 
 
 class AnthropicProvider(Provider):
-    def _evaluate(self, idea: dict, model: str) -> AIReport:
+    def _generate(self, system: str, user: str, schema, model: str):
         import anthropic
 
         client = anthropic.Anthropic(api_key=self.api_key(), timeout=AI_TIMEOUT_SECONDS, max_retries=AI_MAX_RETRIES)
-        kwargs = dict(
-            model=model,
-            max_tokens=16000,
-            system=system_prompt(idea.get("_profile")),
-            messages=[{"role": "user", "content": user_prompt(idea)}],
-            output_format=AIReport,
-        )
+        kwargs = dict(model=model, max_tokens=16000, system=system,
+                      messages=[{"role": "user", "content": user}], output_format=schema)
         if model.startswith(("claude-opus-5", "claude-fable-5", "claude-sonnet-5-5")):
             # Server-side fallback on a policy decline (re-runs on a fallback model).
             resp = client.beta.messages.parse(
@@ -106,32 +125,36 @@ class AnthropicProvider(Provider):
         else:
             resp = client.messages.parse(**kwargs)
         if resp.stop_reason == "refusal" or resp.parsed_output is None:
-            raise ProviderError(f"Claude did not return an assessment (stop_reason={resp.stop_reason})")
+            raise ProviderError(f"Claude did not return a result (stop_reason={resp.stop_reason})")
         return resp.parsed_output
 
 
 class OpenAICompatibleProvider(Provider):
     """OpenAI or any OpenAI-compatible server (Azure, OpenRouter, Groq, Ollama, vLLM...).
-    Set OPENAI_BASE_URL to point at a compatible server."""
+    The base URL comes from the company's AI settings or OPENAI_BASE_URL."""
 
-    def _evaluate(self, idea: dict, model: str) -> AIReport:
+    def base_url(self) -> Optional[str]:
+        from ..secrets_store import current
+        return current(self.name).get("base_url") or os.getenv("OPENAI_BASE_URL") or None
+
+    def _generate(self, system: str, user: str, schema, model: str):
         import openai
 
-        client = openai.OpenAI(api_key=self.api_key(), base_url=os.getenv("OPENAI_BASE_URL") or None,
+        client = openai.OpenAI(api_key=self.api_key(), base_url=self.base_url(),
                                timeout=AI_TIMEOUT_SECONDS, max_retries=AI_MAX_RETRIES)
-        schema = json.dumps(AIReport.model_json_schema())
         resp = client.chat.completions.create(
             model=model,
             response_format={"type": "json_object"},
             messages=[
-                {"role": "system", "content": system_prompt(idea.get("_profile")) + "\n\nReturn JSON matching this JSON Schema:\n" + schema},
-                {"role": "user", "content": user_prompt(idea)},
+                {"role": "system", "content": system + "\n\nReturn JSON matching this JSON Schema:\n"
+                 + json.dumps(schema.model_json_schema())},
+                {"role": "user", "content": user},
             ],
         )
         text = resp.choices[0].message.content
         if not text:
             raise ProviderError("Model returned an empty response")
-        return AIReport.model_validate_json(text)
+        return schema.model_validate_json(text)
 
 
 class OfflineProvider(Provider):

@@ -53,7 +53,7 @@ export const ROLE_LABELS: Record<string, string> = {
 
 /** What each role can do, in one line (Personas, Roles & Permissions Matrix). */
 export const ROLE_HELP: Record<string, string> = {
-  EMP: "Submits ideas and follows their progress",
+  EMP: "Submits ideas and browses company ideas",
   REV: "Triages new ideas and routes them for review",
   SME: "Gives expert review on risk, cost or security",
   DEP: "Decides ideas for their department",

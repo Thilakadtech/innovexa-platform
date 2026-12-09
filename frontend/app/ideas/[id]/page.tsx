@@ -5,6 +5,7 @@ import { useParams, useSearchParams } from "next/navigation"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { ArrowLeft, Check, History, Lock, PenLine, Rocket } from "lucide-react"
 
+import { FileList } from "@/components/file-drop"
 import { AIReportCard, type CoachSuggestion } from "@/components/idea/ai-report"
 import { DecisionPanel } from "@/components/idea/decision-panel"
 import { CommentsCard, HistoryCard } from "@/components/idea/discussion"
@@ -113,6 +114,12 @@ export default function IdeaPage() {
               <Field label="Description">{d.idea.description}</Field>
               {d.idea.expected_impact && <Field label="Expected impact">{d.idea.expected_impact}</Field>}
               {details.map(([k, v]) => <Field key={k} label={DETAIL_LABELS[k] ?? k}>{v}</Field>)}
+              {!!d.attachments?.length && (
+                <div>
+                  <div className="text-muted-foreground mb-1.5 text-xs font-medium tracking-wide uppercase">Attachments</div>
+                  <FileList files={d.attachments} />
+                </div>
+              )}
               {d.revisions.length > 1 && (
                 <div>
                   <Button variant="link" className="px-0" onClick={() => setShowRevisions(!showRevisions)}>

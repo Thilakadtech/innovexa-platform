@@ -81,7 +81,8 @@ export interface IdeaSummary {
   my_action: "triage" | "review" | "decide" | "revise" | null
 }
 
-export type CriterionKey = "impact" | "alignment" | "feasibility" | "cost_effectiveness" | "effort" | "risk"
+/** Built-in keys are impact, alignment, feasibility, cost_effectiveness, effort, risk; companies can add their own. */
+export type CriterionKey = string
 export type Confidence = "low" | "medium" | "high"
 
 export interface CriterionRating {
@@ -250,6 +251,7 @@ export interface IdeaDetail {
   can_revise: boolean
   can_route: boolean
   is_submitter: boolean
+  attachments?: import("./api").Attachment[]
 }
 
 export interface ProviderInfo {
@@ -259,6 +261,9 @@ export interface ProviderInfo {
   key_env: string | null
   default_model: string
   suggested_models: string[]
+  key_source?: "company" | "server" | null
+  key_hint?: string | null
+  base_url?: string | null
 }
 
 export interface Meta {

@@ -30,6 +30,7 @@ class IdeaIn(BaseModel):
     idea_type: Optional[str] = Field(default=None, description="config.IDEA_TYPES key; optional")
     details: Optional[IdeaDetails] = None
     visibility: Literal["normal", "sensitive"] = "normal"
+    attachment_ids: List[str] = Field(default_factory=list, max_length=10)  # files uploaded via POST /api/files
 
     @field_validator("idea_type")
     @classmethod

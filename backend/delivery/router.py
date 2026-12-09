@@ -346,8 +346,8 @@ def data_quality(user: Actor = Depends(current_user), session: Session = Depends
     """Administration / data quality view (analytics spec section 4): gaps that make numbers unreliable.
     Overdue thresholds are provisional until the company approves its own."""
     from app.models import Role
-    if not user.has(Role.ADM, Role.LDR, Role.DEP):
-        raise HTTPException(403, "Only administrators, department heads or leadership can view data quality")
+    if not user.has(Role.LDR, Role.DEP):  # administrators see no idea records (master prompt)
+        raise HTTPException(403, "Only department heads or leadership can view data quality")
     t = today()
     hidden = hidden_idea_ids(session, user)
     tracked = _tracked_ids(session)

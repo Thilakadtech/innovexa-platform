@@ -1,12 +1,13 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { CheckCircle2, CircleDashed } from "lucide-react"
 
 import { CompanyProfileCard } from "@/components/admin/company-profile"
 import { PeopleCard } from "@/components/admin/people"
 import { SetupCard } from "@/components/admin/setup"
 import { DepartmentsCard } from "@/components/admin/departments"
+import { AiSettings } from "@/components/admin/ai-settings"
+import { ScoringCard } from "@/components/admin/scoring"
 import { PageHeader } from "@/components/page-header"
 import { useSearchParams } from "next/navigation"
 import { fmtDate, inr } from "@/lib/format"
@@ -17,10 +18,9 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { apiFetch } from "@/lib/api"
-import type { HistoryEvent, Meta } from "@/lib/types"
+import type { HistoryEvent } from "@/lib/types"
 
 interface PolicyView {
   active: { version: number; threshold_inr: number; note: string | null; created_by: string; created_at: string }
@@ -32,9 +32,9 @@ interface PolicyView {
 const SECTIONS: Record<string, { title: string; sub: string; body: () => React.ReactNode }> = {
   setup: { title: "Setup", sub: "Complete these steps, then launch your workspace.", body: () => <SetupCard /> },
   people: { title: "People & roles", sub: "Invite people and choose what each person can do.", body: () => <PeopleCard /> },
-  company: { title: "Company profile", sub: "The AI uses this context in every evaluation.", body: () => <div className="space-y-6"><DepartmentsCard /><CompanyProfileCard editable /></div> },
+  company: { title: "Company profile", sub: "What the AI knows about you, and how ideas are scored.", body: () => <div className="space-y-6"><CompanyProfileCard editable /><ScoringCard /><DepartmentsCard /></div> },
   policy: { title: "Approval policy", sub: "Who decides which ideas. Every change is a new version.", body: () => <PolicySettings /> },
-  ai: { title: "AI model", sub: "Which model evaluates ideas. Keys stay on the server.", body: () => <AiSettings /> },
+  ai: { title: "AI model", sub: "Connect your own model. Keys are encrypted and stay on the server.", body: () => <AiSettings /> },
   audit: { title: "Audit log", sub: "Every change, who made it and when.", body: () => <AuditLog /> },
 }
 
@@ -145,92 +145,5 @@ function AuditLog() {
         </Table>
       </CardContent>
     </Card>
-  )
-}
-
-function AiSettings() {
-  const [meta, setMeta] = useState<Meta | null>(null)
-  const [provider, setProvider] = useState("auto")
-  const [model, setModel] = useState("")
-  const [msg, setMsg] = useState("")
-  const [error, setError] = useState("")
-
-  useEffect(() => {
-    apiFetch<Meta>("/api/meta").then((m) => {
-      setMeta(m)
-      setProvider(m.ai.default_provider === "none" ? "offline" : m.ai.default_provider)
-      setModel(m.ai.default_model ?? "")
-    }).catch((e) => setError(e.message))
-  }, [])
-
-  const save = async () => {
-    setMsg("")
-    setError("")
-    try {
-      const m = await apiFetch<Meta>("/api/ai/settings", { method: "PUT", body: JSON.stringify({ provider, model: model || null }) })
-      setMeta(m)
-      setMsg(`Saved. New evaluations use ${m.ai.resolved_provider}.`)
-    } catch (e) {
-      setError((e as Error).message)
-    }
-  }
-  const p = meta?.ai.providers.find((x) => x.name === provider)
-
-  return (
-    <div className="space-y-6">
-      <Card>
-        <CardHeader>
-          <CardTitle>Default evaluation model</CardTitle>
-          <CardDescription>Used for new and revised ideas.</CardDescription>
-        </CardHeader>
-        <CardContent className="grid gap-4 sm:grid-cols-2">
-          <div className="space-y-1.5">
-            <Label>Provider</Label>
-            <Select value={provider} onValueChange={(v) => { setProvider(v); setModel("") }}>
-              <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="auto">Auto (first configured, else offline)</SelectItem>
-                {meta?.ai.providers.map((x) => <SelectItem key={x.name} value={x.name}>{x.label}{!x.configured && " (not configured)"}</SelectItem>)}
-              </SelectContent>
-            </Select>
-          </div>
-          {p && p.name !== "offline" && (
-            <div className="space-y-1.5">
-              <Label htmlFor="model">Model</Label>
-              <Input id="model" list="settings-models" value={model} onChange={(e) => setModel(e.target.value)} placeholder={p.default_model || "model id"} />
-              <datalist id="settings-models">{p.suggested_models.map((m) => <option key={m} value={m} />)}</datalist>
-            </div>
-          )}
-        </CardContent>
-        <CardFooter className="justify-between gap-3">
-          <span className="text-sm">{msg && <span className="text-success">{msg}</span>}{error && <span className="text-destructive">{error}</span>}</span>
-          <Button onClick={save}>Save</Button>
-        </CardFooter>
-      </Card>
-      <Card>
-        <CardHeader>
-          <CardTitle>Providers</CardTitle>
-          <CardDescription>Keys are set in <code>backend/.env</code> on the server.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <Table>
-            <TableHeader><TableRow><TableHead>Provider</TableHead><TableHead>Status</TableHead><TableHead>Key variable</TableHead><TableHead>Default model</TableHead></TableRow></TableHeader>
-            <TableBody>
-              {meta?.ai.providers.map((x) => (
-                <TableRow key={x.name}>
-                  <TableCell className="font-medium">{x.label}</TableCell>
-                  <TableCell>{x.configured
-                    ? <Badge variant="outline" className="border-green-200 text-success"><CheckCircle2 /> Ready</Badge>
-                    : <Badge variant="neutral"><CircleDashed /> No key</Badge>}</TableCell>
-                  <TableCell className="font-mono text-xs">{x.key_env ?? "–"}</TableCell>
-                  <TableCell className="font-mono text-xs">{x.default_model || "set OPENAI_MODEL"}</TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-          <p className="text-muted-foreground mt-4 text-xs">If a provider fails, the offline rubric is used and the result is labelled.</p>
-        </CardContent>
-      </Card>
-    </div>
   )
 }

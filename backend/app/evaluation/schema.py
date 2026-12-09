@@ -14,7 +14,7 @@ Category = Literal[
 ]
 IdeaTypeKey = Literal["internal_improvement", "new_product", "new_revenue", "product_improvement",
                       "client_improvement"]
-CriterionKey = Literal["impact", "alignment", "feasibility", "cost_effectiveness", "effort", "risk"]
+CriterionKey = str  # built-in keys: impact, alignment, feasibility, cost_effectiveness, effort, risk; companies may add their own
 Confidence = Literal["low", "medium", "high"]
 
 

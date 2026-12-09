@@ -6,3 +6,6 @@ dist/
 .venv/
 tsconfig.tsbuildinfo
 e2e-screens/
+backend/.secret_key
+backend/.env
+backend/uploads/

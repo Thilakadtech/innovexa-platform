@@ -48,7 +48,14 @@ export function AIReportCard({ evaluation, evaluations, ideaId, canRerun, canAcc
     apiFetch<Meta>("/api/meta").then((m) => setLabels({ ...PRIORITY_LABELS,
       ...Object.fromEntries((m.strategic_priorities ?? []).map((p) => [p.id, p.label])) })).catch(() => {})
   }, [])
+  const [rubrics, setRubrics] = useState<Record<string, Record<string, { label: string; weight: number }>>>({})
+  useEffect(() => {
+    apiFetch<{ versions: { version: string; criteria: { key: string; label: string; weight: number }[] }[] }>("/api/rubric")
+      .then((r) => setRubrics(Object.fromEntries(r.versions.map((v) => [v.version, Object.fromEntries(v.criteria.map((c) => [c.key, c]))]))))
+      .catch(() => {})
+  }, [])
   const ev = evaluations.find((e) => e.id === selectedId) ?? evaluation
+  const rubric = (ev?.rubric_version && rubrics[ev.rubric_version]) || {}
   const rep = ev?.report
   const imp = rep?.improvements
 
@@ -110,8 +117,8 @@ export function AIReportCard({ evaluation, evaluations, ideaId, canRerun, canAcc
               {rep.criteria.map((c) => (
                 <div key={c.key} className="grid gap-1 sm:grid-cols-[170px_1fr]">
                   <div className="flex items-center justify-between gap-2 text-sm sm:block">
-                    <div className="font-medium">{CRITERION_LABELS[c.key]}</div>
-                    <div className="text-muted-foreground text-xs">weight {CRITERION_WEIGHTS[c.key]}%</div>
+                    <div className="font-medium">{rubric[c.key]?.label ?? CRITERION_LABELS[c.key] ?? c.key}</div>
+                    <div className="text-muted-foreground text-xs">weight {rubric[c.key]?.weight ?? CRITERION_WEIGHTS[c.key] ?? "?"}%</div>
                   </div>
                   <div>
                     <div className="flex items-center gap-2">

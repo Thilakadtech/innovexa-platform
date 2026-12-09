@@ -67,7 +67,9 @@ def _clean_roles(roles: list[str]) -> list[str]:
     rs = {r.strip().upper() for r in roles}
     if bad := sorted(rs - set(ROLES)):
         raise HTTPException(422, f"Unknown roles {bad}")
-    return sorted(rs | {Role.EMP}, key=ROLES.index)
+    if not rs:
+        raise HTTPException(422, "Choose at least one role")
+    return sorted(rs, key=ROLES.index)
 
 
 def _check_department(session: Session, dept: str) -> None:

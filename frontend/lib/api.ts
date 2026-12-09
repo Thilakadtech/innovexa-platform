@@ -80,3 +80,47 @@ export async function apiFetch<T = unknown>(path: string, init: RequestInit = {}
   }
   return data as T
 }
+
+/** Download a protected file (the identity header or session cookie is sent, so a plain link won't do). */
+export async function apiDownload(path: string, filename: string) {
+  const user = getSession()
+  const headers = new Headers({ "X-Requested-With": "fetch" })
+  if (user && !user.password_login) headers.set("X-User-Id", user.id)
+  const res = await fetch(`${API_URL}${path}`, { headers, credentials: "include", cache: "no-store" })
+  if (!res.ok) throw new ApiError(res.status, "Download failed")
+  const url = URL.createObjectURL(await res.blob())
+  const a = document.createElement("a")
+  a.href = url
+  a.download = filename
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+export interface Attachment {
+  id: string
+  purpose: "idea" | "company"
+  idea_id: string | null
+  filename: string
+  content_type: string
+  size: number
+  text_chars: number
+  note: string | null
+  uploaded_by: string
+  created_at: string
+}
+
+function toBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader()
+    r.onload = () => resolve(String(r.result).split(",", 2)[1] ?? "")
+    r.onerror = () => reject(new Error("Could not read the file"))
+    r.readAsDataURL(file)
+  })
+}
+
+export async function uploadFile(file: File, purpose: "idea" | "company"): Promise<Attachment> {
+  const data_base64 = await toBase64(file)
+  return apiFetch<Attachment>("/api/files", {
+    method: "POST", body: JSON.stringify({ filename: file.name, content_type: file.type, data_base64, purpose }),
+  })
+}

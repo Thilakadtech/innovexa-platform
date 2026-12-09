@@ -47,7 +47,7 @@ def accept(path, password="Strong-Pass-12345"):
 
 def test_invite_accept_and_link_is_single_use(newco):
     d = invite(newco, "Robin Reviewer", "robin@newco.example", ["REV"])
-    assert d["person"]["status"] == "invited" and d["person"]["roles"] == ["EMP", "REV"]
+    assert d["person"]["status"] == "invited" and d["person"]["roles"] == ["REV"]  # no implicit Employee role
     c, r = accept(d["invite_path"], "weak")
     assert r.status_code == 422
     c, r = accept(d["invite_path"])

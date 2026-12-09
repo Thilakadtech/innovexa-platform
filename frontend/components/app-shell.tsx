@@ -5,13 +5,14 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { useEffect, useState } from "react"
 import {
   BarChart3, Building2, Building, ClipboardList, Copy, History, House, Inbox, LogOut, Menu, Plus, Rocket, Scale,
-  Search, Sparkles, Users,
+  Lock, Search, ShieldCheck, Sparkles, Users,
 } from "lucide-react"
 
 import { BrandMark } from "@/components/brand"
 import { Button } from "@/components/ui/button"
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet"
-import { apiFetch, hasRole, homeFor, signOut, type SessionUser } from "@/lib/api"
+import { can, isPlatformOnly, routeAccess } from "@/lib/access"
+import { apiFetch, homeFor, signOut, type SessionUser } from "@/lib/api"
 import { ROLE_LABELS } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { useSession } from "./use-session"
@@ -19,41 +20,38 @@ import { useSession } from "./use-session"
 type Item = { href: string; label: string; icon: React.ElementType; show: (u: SessionUser) => boolean }
 type Group = { label?: string; items: Item[] }
 
-const isPlatformOnly = (u: SessionUser) => hasRole(u, "PLT") && !hasRole(u, "EMP", "ADM")
-
-const tenantUser = (u: SessionUser) => !isPlatformOnly(u)
 const GROUPS: Group[] = [
   {
     items: [
-      { href: "/home", label: "Home", icon: House, show: tenantUser },
-      { href: "/employee", label: "My ideas", icon: ClipboardList, show: (u) => hasRole(u, "EMP") },
-      { href: "/ideas", label: "Explore ideas", icon: Search, show: tenantUser },
+      { href: "/home", label: "Home", icon: House, show: can.home },
+      { href: "/employee", label: "My ideas", icon: ClipboardList, show: can.submit },
+      { href: "/ideas", label: "Explore ideas", icon: Search, show: can.explore },
     ],
   },
   {
     label: "Review",
     items: [
-      { href: "/manager", label: "Review queue", icon: Inbox, show: (u) => hasRole(u, "REV", "SME", "DEP", "LDR") },
-      { href: "/overlap", label: "Duplicates", icon: Copy, show: (u) => hasRole(u, "REV") },
+      { href: "/manager", label: "Review queue", icon: Inbox, show: can.review },
+      { href: "/overlap", label: "Duplicates", icon: Copy, show: can.duplicates },
     ],
   },
   {
     label: "Delivery",
-    items: [{ href: "/delivery", label: "Initiatives & impact", icon: BarChart3, show: (u) => hasRole(u, "OWN", "DEP", "LDR", "REV", "ADM") }],
+    items: [{ href: "/delivery", label: "Initiatives & impact", icon: BarChart3, show: can.delivery }],
   },
   {
     label: "Admin",
     items: [
-      { href: "/settings?tab=setup", label: "Setup", icon: Rocket, show: (u) => hasRole(u, "ADM") },
-      { href: "/settings?tab=people", label: "People & roles", icon: Users, show: (u) => hasRole(u, "ADM") },
-      { href: "/settings?tab=company", label: "Company profile", icon: Building2, show: (u) => hasRole(u, "ADM") },
-      { href: "/settings?tab=policy", label: "Approval policy", icon: Scale, show: (u) => hasRole(u, "ADM") },
-      { href: "/settings?tab=ai", label: "AI model", icon: Sparkles, show: (u) => hasRole(u, "ADM") },
-      { href: "/settings?tab=audit", label: "Audit log", icon: History, show: (u) => hasRole(u, "ADM") },
+      { href: "/settings?tab=setup", label: "Setup", icon: Rocket, show: can.admin },
+      { href: "/settings?tab=people", label: "People & roles", icon: Users, show: can.admin },
+      { href: "/settings?tab=company", label: "Company profile", icon: Building2, show: can.admin },
+      { href: "/settings?tab=policy", label: "Approval policy", icon: Scale, show: can.admin },
+      { href: "/settings?tab=ai", label: "AI model", icon: Sparkles, show: can.admin },
+      { href: "/settings?tab=audit", label: "Audit log", icon: History, show: can.admin },
     ],
   },
-  { items: [{ href: "/company", label: "About the company", icon: Building2, show: (u) => tenantUser(u) && !hasRole(u, "ADM") }] },
-  { label: "Innovexa platform", items: [{ href: "/platform", label: "Companies", icon: Building, show: (u) => hasRole(u, "PLT") }] },
+  { items: [{ href: "/company", label: "About the company", icon: Building2, show: can.aboutCompany }] },
+  { label: "Innovexa platform", items: [{ href: "/platform", label: "Companies", icon: Building, show: can.platform }] },
 ]
 
 function initials(name: string) {
@@ -70,7 +68,7 @@ function Nav({ user, pathname, onNavigate }: { user: SessionUser; pathname: stri
   const tab = useSearchParams().get("tab")
   return (
     <nav className="flex flex-1 flex-col gap-5 overflow-y-auto px-3" aria-label="Main">
-      {hasRole(user, "EMP") && (
+      {can.submit(user) && (
         <Button asChild className="w-full justify-start" onClick={onNavigate}>
           <Link href="/submit"><Plus /> Submit an idea</Link>
         </Button>
@@ -107,8 +105,35 @@ function Nav({ user, pathname, onNavigate }: { user: SessionUser; pathname: stri
   )
 }
 
+function Workspace({ user, demo }: { user: SessionUser; demo: boolean }) {
+  const platform = isPlatformOnly(user)
+  return (
+    <div className="mx-3 mb-4 flex items-center gap-3 rounded-xl border bg-card p-3" aria-label="Current workspace">
+      <span className="bg-navy grid size-9 shrink-0 place-items-center rounded-lg text-white">
+        {platform ? <ShieldCheck className="size-[18px]" aria-hidden /> : <Building2 className="size-[18px]" aria-hidden />}
+      </span>
+      <div className="min-w-0 flex-1">
+        <div className="text-muted-foreground text-[11px] font-medium tracking-wider uppercase">{platform ? "Platform console" : "Company workspace"}</div>
+        <div className="truncate text-sm font-semibold" title={user.tenant_name ?? ""}>{user.tenant_name ?? "Your company"}</div>
+      </div>
+      {demo && !platform && <span className="rounded bg-[#FFF4DA] px-1.5 py-0.5 text-[10px] font-semibold text-[#7A4A06]">DEMO</span>}
+    </div>
+  )
+}
+
+function NoAccess({ reason, home }: { reason: string; home: string }) {
+  return (
+    <div className="mx-auto max-w-md py-16 text-center">
+      <span className="bg-muted mx-auto mb-4 grid size-12 place-items-center rounded-full"><Lock className="text-muted-foreground size-5" aria-hidden /></span>
+      <h1 className="text-xl font-semibold">This page isn&apos;t part of your role</h1>
+      <p className="text-muted-foreground mt-2 text-sm">{reason} Ask your company administrator if you need access.</p>
+      <Button asChild className="mt-6"><Link href={home}>Go to my home</Link></Button>
+    </div>
+  )
+}
+
 function UserFooter({ user, onSignOut }: { user: SessionUser; onSignOut: () => void }) {
-  const roles = user.roles.filter((r) => r !== "EMP" || user.roles.length === 1).map((r) => ROLE_LABELS[r] ?? r).join(", ")
+  const roles = user.roles.map((r) => ROLE_LABELS[r] ?? r).join(", ")
   return (
     <div className="border-sidebar-border flex items-center gap-3 border-t p-4">
       <div className="bg-navy grid size-9 shrink-0 place-items-center rounded-full text-xs font-semibold text-white">{initials(user.name)}</div>
@@ -146,13 +171,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     await signOut()
     router.replace("/")
   }
-  const sub = user.tenant_name ?? null
+  const sub = null
+  const access = routeAccess(pathname, user)
+  const isDemo = demoMode && !user.password_login
 
   return (
     <div className="flex min-h-screen">
       <a href="#main" className="focus:bg-background sr-only z-50 rounded-md p-2 focus:not-sr-only focus:fixed focus:top-2 focus:left-2">Skip to content</a>
       <aside className="bg-sidebar border-sidebar-border sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-r lg:flex">
         <Link href={homeFor(user)} className="px-5 py-5"><BrandMark sub={sub} /></Link>
+        <Workspace user={user} demo={isDemo} />
         <Nav user={user} pathname={pathname} />
         <UserFooter user={user} onSignOut={out} />
       </aside>
@@ -161,8 +189,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {/* Phone and tablet top bar */}
         <header className="bg-sidebar/95 border-sidebar-border sticky top-0 z-40 flex h-14 items-center gap-2 border-b px-3 backdrop-blur lg:hidden">
           <Button variant="ghost" size="icon" aria-label="Open menu" onClick={() => setMenuOpen(true)}><Menu className="size-5" /></Button>
-          <Link href={homeFor(user)} className="min-w-0"><BrandMark sub={sub} /></Link>
-          {hasRole(user, "EMP") && (
+          <Link href={homeFor(user)} className="min-w-0 shrink-0"><BrandMark sub={sub} /></Link>
+          <span className="text-muted-foreground hidden min-w-0 truncate border-l pl-2 text-xs font-medium sm:block" title="Company workspace">
+            {user.tenant_name}
+          </span>
+          {can.submit(user) && (
             <Button asChild size="sm" className="ml-auto"><Link href="/submit"><Plus /> <span className="hidden sm:inline">Submit idea</span><span className="sm:hidden">New</span></Link></Button>
           )}
         </header>
@@ -171,18 +202,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <SheetTitle className="sr-only">Menu</SheetTitle>
             <SheetDescription className="sr-only">Main navigation</SheetDescription>
             <div className="py-5 pr-14 pl-5"><BrandMark sub={sub} /></div>
+            <Workspace user={user} demo={isDemo} />
             <Nav user={user} pathname={pathname} onNavigate={() => setMenuOpen(false)} />
             <UserFooter user={user} onSignOut={out} />
           </SheetContent>
         </Sheet>
 
         <main id="main" className="min-w-0 flex-1">
-          {demoMode && !user.password_login && (
+          {isDemo && (
             <div role="status" className="border-b border-amber-200 bg-[#FFF4DA] px-4 py-1.5 text-xs text-[#7A4A06] sm:px-8">
               Demo identity. Fictional data only.
             </div>
           )}
-          <div className="mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 sm:py-8 lg:px-10">{children}</div>
+          <div className="mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 sm:py-8 lg:px-10">
+            {access.ok ? children : <NoAccess reason={access.reason} home={homeFor(user)} />}
+          </div>
         </main>
       </div>
     </div>

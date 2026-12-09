@@ -7,13 +7,14 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from sqlmodel import Session, select
 
 from ..audit import audit
-from ..auth import Actor, can_view, current_user, grant, granted_ids, is_submitter
+from ..auth import Actor, can_view, current_user, grant, granted_ids, is_submitter, require
 from ..departments import idea_departments
 from ..config import GROWTH_TYPES, LLM_PROVIDER, TRIAGE_USER_IDS
 from ..db import engine, get_session
 from ..evaluation.providers import ProviderError, resolve
 from ..evaluation.service import create_pending, run_evaluation
-from ..models import (AppSetting, Comment, Decision, Evaluation, HistoryEvent, Idea, IdeaRevision, ReviewAssignment,
+from ..files import attachment_public as file_public
+from ..models import (AppSetting, Attachment, Comment, Decision, Evaluation, HistoryEvent, Idea, IdeaRevision, ReviewAssignment,
                       Role, Status, User, utcnow)
 from ..policy import compute_route, review_readiness
 from ..schemas import CommentIn, EvaluateIn, IdeaIn, IdeaRevise, IdeaSummary, RerouteIn, ReviewIn, RoutingIn, TransitionIn
@@ -142,6 +143,7 @@ def grant_routed(session: Session, idea: Idea, route: dict) -> None:
 @router.post("/ideas", status_code=201)
 def submit_idea(body: IdeaIn, bg: BackgroundTasks, user: Actor = Depends(current_user),
                 session: Session = Depends(get_session)):
+    require(user, Role.EMP, action="submit ideas")
     allowed = idea_departments(session)
     department = (body.department or "").strip() or (user.department if user.department in allowed else "Other")
     if department not in allowed:
@@ -153,6 +155,9 @@ def submit_idea(body: IdeaIn, bg: BackgroundTasks, user: Actor = Depends(current
                 visibility=body.visibility, **fields)
     session.add(idea)
     session.add(IdeaRevision(idea_id=idea.id, revision=1, author=user.name, **fields))
+    if body.attachment_ids:
+        from .files import link_to_idea
+        link_to_idea(session, user, idea.id, body.attachment_ids)
     audit(session, "submitted", user.name, actor_id=user.id, idea_id=idea.id, revision=1, to_status=Status.SUBMITTED,
           note="Sensitive: visible to the contributor and authorised reviewers only." if body.visibility == "sensitive" else None)
     if body.visibility == "sensitive":
@@ -217,6 +222,8 @@ def detail(idea_id: str, user: Actor = Depends(current_user), session: Session =
         "can_route": user.has(Role.REV) and not is_submitter(user, idea)
                      and idea.status in (Status.SUBMITTED, Status.UNDER_REVIEW, Status.PARKED),
         "is_submitter": is_submitter(user, idea),
+        "attachments": [file_public(a) for a in session.exec(
+            select(Attachment).where(Attachment.idea_id == idea_id).order_by(Attachment.created_at)).all()],
     }
 
 
@@ -249,6 +256,9 @@ def revise_idea(idea_id: str, body: IdeaRevise, bg: BackgroundTasks, user: Actor
     session.add(idea)
     session.add(IdeaRevision(idea_id=idea.id, revision=idea.revision, change_note=body.change_note,
                              author=user.name, **fields))
+    if body.attachment_ids:
+        from .files import link_to_idea
+        link_to_idea(session, user, idea.id, body.attachment_ids)
     note = body.change_note or ""
     if old == Status.NEEDS_REVISION and any(a.status == "stale" for a in rows):
         note = (note + " " if note else "") + "Earlier reviews marked stale; reviewers must re-confirm."

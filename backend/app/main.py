@@ -17,7 +17,7 @@ from .config import AI_STALE_PENDING_MINUTES, APP_NAME, CORS_ORIGINS, DATABASE_U
 from .db import engine, get_session
 from .migrate import migrate
 from .models import Role
-from .routers import admin, auth as auth_routes, ideas, platform, tenant_admin
+from .routers import admin, auth as auth_routes, files as file_routes, ideas, platform, tenant_admin
 from .seed import seed
 
 log = logging.getLogger("innovexa")
@@ -75,6 +75,7 @@ app.include_router(auth_routes.router)
 app.include_router(admin.router)
 app.include_router(tenant_admin.router)
 app.include_router(platform.router)
+app.include_router(file_routes.router)  # before ideas so /ideas/draft is not read as an idea id
 app.include_router(ideas.router)
 
 
