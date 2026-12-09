@@ -123,6 +123,10 @@ class Provider:
 
     schema_in_prompt = False  # True where the JSON Schema is sent as prompt text (OpenAI-compatible servers)
 
+    def schema_copies(self, model: str) -> int:
+        """How many times the schema counts towards the request size (prompt text, plus response_format)."""
+        return 1 if self.schema_in_prompt else 0
+
     def configured_max_input_tokens(self) -> Optional[int]:
         v = os.getenv(f"{self.name.upper()}_MAX_INPUT_TOKENS")
         return int(v) if v and v.isdigit() else None
@@ -149,12 +153,12 @@ class Provider:
         documents and company evidence are shortened. Source ids are kept so references stay valid."""
         system = system_prompt(idea.get("_profile"))
         detail = "full"
+        copies = self.schema_copies(idea.get("_model") or "")
         base_user = user_prompt({**idea, "_documents": [{**d, "text": ""} for d in idea.get("_documents") or []],
                                  "_company_evidence": [{**d, "text": ""} for d in idea.get("_company_evidence") or []]})
         if budget:
             def fixed(det):
-                return tokens(system) + tokens(base_user) + (tokens(schema_text(AssessmentV5, det))
-                                                            if self.schema_in_prompt else 0)
+                return tokens(system) + tokens(base_user) + tokens(schema_text(AssessmentV5, det)) * copies
             if fixed("full") > budget * 0.6:
                 detail = "minimal"
             room = max(0, int((budget - fixed(detail) - 50) * CHARS_PER_TOKEN))
@@ -164,20 +168,24 @@ class Provider:
                 settings["shortened_sources"] = trimmed
         settings["schema_detail"] = detail
         user = user_prompt(idea)
-        settings["estimated_input_tokens"] = tokens(system) + tokens(user) + (
-            tokens(schema_text(AssessmentV5, detail)) if self.schema_in_prompt else 0)
+        settings["estimated_input_tokens"] = tokens(system) + tokens(user) + tokens(schema_text(AssessmentV5, detail)) * copies
         return system, user
 
     def _evaluate(self, idea: dict, model: str, settings: dict) -> AIReport:
         for _ in range(3):
-            system, user = self.build_assessment_prompts(idea, self.input_budget(model), settings)
+            system, user = self.build_assessment_prompts({**idea, "_model": model}, self.input_budget(model), settings)
             try:
                 return self._generate(system, user, AssessmentV5, model, settings)
             except InputTooLarge as exc:
+                settings.setdefault("rejections", []).append(
+                    {"limit": exc.limit, "requested": exc.requested, "estimated": settings["estimated_input_tokens"]})
                 if not self._learn(model, exc, settings["estimated_input_tokens"]):
                     raise
-        raise InputTooLarge(f"{self.label} kept rejecting the request as too large, even after shortening the "
-                            "attached documents. Choose a model with a higher limit or upgrade the plan.")
+        r = settings["rejections"][-1]
+        nums = f" (last request about {r['requested']:,} tokens; limit {r['limit']:,})" if r["limit"] and r["requested"] else ""
+        raise InputTooLarge(f"{self.label} kept rejecting the request as too large{nums}, even after shortening "
+                            "the attached documents. Its limit is too small for a full assessment: choose a model "
+                            "with a higher limit or upgrade the plan.")
 
     def generate(self, system: str, user: str, schema, model: Optional[str] = None):
         """Structured output for any pydantic schema (used for document summaries). Long input text is cut to
@@ -192,7 +200,7 @@ class Provider:
             budget = self.input_budget(m)
             u = user
             if budget:
-                extra = tokens(schema_text(schema)) if self.schema_in_prompt else 0
+                extra = tokens(schema_text(schema)) * self.schema_copies(m)
                 room = int((budget - tokens(system) - extra - 50) * CHARS_PER_TOKEN)
                 if len(u) > room:
                     u = u[:max(0, room)] + "\n[... shortened to fit this AI model's input limit]"
@@ -289,32 +297,64 @@ class OpenAICompatibleProvider(Provider):
         with_schema = system + "\n\nReturn JSON matching this JSON Schema:\n" + schema_text(schema, detail)
         # Most constrained first. OpenAI-compatible servers differ (Groq, OpenRouter, Ollama, vLLM...): a server
         # that rejects a parameter gets the next, looser request. What was used is recorded in `settings`.
-        # With json_schema the schema travels in response_format, so it is not repeated in the prompt (it would
-        # double the input size, which matters on plans with small per-minute token limits).
+        # The schema is always in the prompt: some servers accept json_schema but do not enforce it (Groq's
+        # open models returned 2 of 18 fields when the schema was only in response_format). On those servers
+        # json_object (valid JSON guaranteed) plus the schema in the prompt is used instead.
         ladder = [
-            ("json_schema", system + "\n\nReturn only the JSON object defined by the response schema.",
-             {"temperature": TEMPERATURE, "seed": SEED, "response_format": {
-                 "type": "json_schema", "json_schema": {"name": schema.__name__, "schema": json.loads(schema_text(schema, detail))}}}),
+            ("json_schema", with_schema, {"temperature": TEMPERATURE, "seed": SEED, "response_format": {
+                "type": "json_schema", "json_schema": {"name": schema.__name__, "schema": json.loads(schema_text(schema, detail))}}}),
             ("json_object", with_schema, {"temperature": TEMPERATURE, "seed": SEED, "response_format": {"type": "json_object"}}),
             ("json_object", with_schema, {"temperature": TEMPERATURE, "response_format": {"type": "json_object"}}),
             ("prompt_only", with_schema, {"temperature": TEMPERATURE}),
             ("prompt_only", with_schema, {}),
         ]
+        if not self.enforces_json_schema(model):
+            ladder = ladder[1:]
         last: Exception | None = None
+        hints = self.reasoning_hints(model)
         for mode, sys_text, extra in ladder:
             messages = [{"role": "system", "content": sys_text}, {"role": "user", "content": user}]
-            try:
-                resp = client.chat.completions.create(model=model, messages=messages, **extra)
-            except openai.APIStatusError as exc:
-                self._raise_if_limit(exc, model)
-                if isinstance(exc, openai.BadRequestError):  # parameter not supported by this server or model
-                    last = exc
-                    continue
-                raise
+            while True:
+                try:
+                    resp = client.chat.completions.create(model=model, messages=messages, **extra, **hints)
+                    break
+                except openai.APIStatusError as exc:
+                    self._raise_if_limit(exc, model)
+                    if isinstance(exc, openai.BadRequestError):  # parameter not supported by this server or model
+                        last = exc
+                        if hints:  # first drop the reasoning hints, then loosen the format
+                            hints = {}
+                            continue
+                        resp = None
+                        break
+                    raise
+            if resp is None:
+                continue
             settings.update(output=mode, temperature=extra.get("temperature", "provider default"),
-                            seed=extra.get("seed"))
+                            seed=extra.get("seed"), **({"reasoning": hints} if hints else {}))
             return parse_output(resp.choices[0].message.content, schema)
         raise ProviderError(f"The model rejected every request format: {last}")
+
+    def schema_copies(self, model: str) -> int:
+        return 2 if self.enforces_json_schema(model) else 1
+
+    def enforces_json_schema(self, model: str) -> bool:
+        """Groq enforces json_schema only for a few models and treats it as best effort otherwise, so it is
+        skipped there (it would also add the schema to the input a second time)."""
+        return "groq.com" not in (self.base_url() or "").lower()
+
+    def reasoning_hints(self, model: str) -> dict:
+        """Reasoning models spend output (and, on Groq, per-minute) tokens on hidden thinking before the JSON.
+        For an assessment the schema already structures the reasoning, so thinking is turned off or kept low
+        where the server documents it. A server that rejects the hint gets the request without it."""
+        host = (self.base_url() or "").lower()
+        m = model.lower()
+        if "groq.com" in host:
+            if "qwen" in m:
+                return {"reasoning_effort": "none"}
+            if "gpt-oss" in m:
+                return {"reasoning_effort": "low"}
+        return {}
 
     def _raise_if_limit(self, exc, model: str) -> None:
         """Turn size and rate-limit rejections into plain messages (never echoing org ids from the provider)."""

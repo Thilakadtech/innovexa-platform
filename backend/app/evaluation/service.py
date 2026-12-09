@@ -123,10 +123,17 @@ def score_note(ev: Evaluation) -> str:
     return f"{total} by {ev.provider} ({ev.model}){fb}, r{ev.revision}, {ev.rubric_version}, {ev.prompt_version}{prof}"
 
 
-def _attempt(p, ctx: AssessmentContext, model: Optional[str]):
-    """One provider call + validation. Returns (report, issues, settings)."""
+def _attempt(p, ctx: AssessmentContext, model: Optional[str], tried: Optional[list] = None):
+    """One provider call + validation. Returns (report, issues, settings). The settings of every live attempt
+    (including failed ones) are appended to `tried`, so a fallback still shows what was sent to the provider."""
     settings: dict = {}
-    report = p.evaluate(ctx.fields(), model, settings)
+    if tried is not None:
+        tried.append(settings)
+    try:
+        report = p.evaluate(ctx.fields(), model, settings)
+    except Exception as exc:
+        settings["error"] = f"{type(exc).__name__}: {str(exc)[:300]}"
+        raise
     report, issues = validate_report(report, ctx, live=p.name != "offline")
     return report, issues, settings
 
@@ -170,9 +177,10 @@ def run_evaluation(engine, evaluation_id: int, provider: Optional[str] = None, m
                     used_model = p.model(model)
                     report = issues = settings = None
                     failure = None
+                    tried: list[dict] = []
                     for attempt in range(2 if p.name != "offline" else 1):
                         try:
-                            report, issues, settings = _attempt(p, ctx, model)
+                            report, issues, settings = _attempt(p, ctx, model, tried)
                         except (ValidationError, ValueError) as exc:  # malformed JSON or schema mismatch
                             failure = f"invalid response ({type(exc).__name__}: {str(exc)[:200]})"
                             log.warning("Evaluation %s attempt %s: %s", evaluation_id, attempt + 1, failure)
@@ -200,6 +208,7 @@ def run_evaluation(engine, evaluation_id: int, provider: Optional[str] = None, m
                         p = PROVIDERS["offline"]
                         used_model = p.model()
                         report, issues, settings = _attempt(p, ctx, None)
+                        settings = {**settings, "live_attempts": tried}
                         issues = [{**i, "message": f"Rejected AI reply: {i['message']}"} for i in rejected
                                   if i["level"] == "error"] + issues
                         ev.validation_status, ev.fallback = "fallback", True
