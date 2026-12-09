@@ -38,17 +38,19 @@
   --color-brand: var(--brand-orange);
   --color-teal: var(--brand-teal);
   --color-amber: var(--brand-amber);
+  --shadow-card: 0 1px 2px rgba(11,31,59,0.04), 0 6px 24px -8px rgba(11,31,59,0.08);
+  --shadow-lift: 0 2px 4px rgba(11,31,59,0.05), 0 16px 40px -12px rgba(11,31,59,0.18);
 }
 
 /* Innovexa brand tokens (Brand Identity & UI Style Guide v1.0). Orange is the action colour, never success. */
 :root {
-  --radius: 0.75rem; /* cards 12px; controls use radius-md (8px+), dialogs radius-xl (16px) */
+  --radius: 0.875rem; /* 14px controls-lg; cards use rounded-2xl (16px+) */
   --brand-navy: #0B1F3B;
   --brand-orange: #FF621A;
   --brand-amber: #FFB02E;
   --brand-cobalt: #2563EB;
   --brand-teal: #0FB5A5;
-  --background: #F8FAFC;           /* Canvas */
+  --background: #F3F5F9;           /* Canvas: cool grey so white cards lift off it */
   --foreground: #0B1F3B;           /* Ink Navy */
   --card: #FFFFFF;
   --card-foreground: #0B1F3B;
@@ -58,7 +60,7 @@
   --primary-foreground: #0B1F3B;   /* navy label: 5.5:1 (white on orange is 3:1 and fails AA) */
   --secondary: #E6F8F6;            /* Mint */
   --secondary-foreground: #0B5F57;
-  --muted: #F1F5F9;
+  --muted: #EEF2F7;
   --muted-foreground: #526174;     /* Text Secondary: 6.0:1 on canvas */
   --accent: #FFF1E8;               /* pale orange surface for selection and hover */
   --accent-foreground: #0B1F3B;
@@ -66,13 +68,13 @@
   --success: #15803D;
   --warning: #B45309;
   --info: #2563EB;
-  --border: #E5E7EB;               /* Slate */
+  --border: #E4E8EF;               /* Slate */
   --input: #D5DAE1;
   --ring: #2563EB;                 /* Cobalt focus ring, visible on orange and white */
-  --sidebar: #FFFFFF;
-  --sidebar-foreground: #0B1F3B;
-  --sidebar-accent: #FFF1E8;
-  --sidebar-border: #E5E7EB;
+  --sidebar: #0B1F3B;              /* navy rail */
+  --sidebar-foreground: #E7ECF4;
+  --sidebar-accent: rgba(255,255,255,0.08);
+  --sidebar-border: rgba(255,255,255,0.08);
 }
 
 @layer base {
@@ -82,10 +84,28 @@
   body {
     @apply bg-background text-foreground;
   }
-  h1, h2, h3 { letter-spacing: -0.01em; }
+  h1, h2, h3 { letter-spacing: -0.02em; }
+  ::selection { background: #FFD9C4; color: #0B1F3B; }
   /* Grid items may shrink below their content, so wide tables scroll inside their card instead of widening the page on phones. */
   .grid > * { min-width: 0; }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
   }
+}
+
+@layer utilities {
+  /* Navy hero band used at the top of role home pages and the sign-in panel. */
+  .hero-navy {
+    background:
+      radial-gradient(120% 140% at 100% 0%, rgba(255,98,26,0.28) 0%, rgba(255,98,26,0) 45%),
+      radial-gradient(90% 120% at 0% 100%, rgba(15,181,165,0.18) 0%, rgba(15,181,165,0) 50%),
+      #0B1F3B;
+  }
+  .dot-grid {
+    background-image: radial-gradient(rgba(255,255,255,0.09) 1px, transparent 1px);
+    background-size: 18px 18px;
+  }
+  .lift { transition: box-shadow .2s ease, transform .2s ease, border-color .2s ease; }
+  .lift:hover { box-shadow: var(--shadow-lift); transform: translateY(-1px); }
+  @media (prefers-reduced-motion: reduce) { .lift:hover { transform: none; } }
 }

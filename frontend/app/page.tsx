@@ -87,11 +87,22 @@ export default function LoginPage() {
 
   return (
     <div className="grid min-h-screen lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
-      <aside className="bg-navy relative hidden overflow-hidden p-12 text-white lg:sticky lg:top-0 lg:flex lg:h-screen lg:flex-col">
-        <BrandMark dark />
-        <div className="mt-auto max-w-md space-y-4">
-          <h1 className="text-4xl leading-tight font-semibold">Turn ideas into measurable impact.</h1>
-          <p className="text-white/75">Capture ideas, let AI prepare the evidence, decide with confidence and track the value delivered.</p>
+      <aside className="hero-navy relative hidden overflow-hidden p-12 text-white lg:sticky lg:top-0 lg:flex lg:h-screen lg:flex-col">
+        <div className="dot-grid pointer-events-none absolute inset-0 opacity-70" aria-hidden />
+        <div className="relative"><BrandMark dark /></div>
+        <div className="relative mt-auto max-w-md space-y-8">
+          <div className="space-y-4">
+            <h1 className="text-[44px] leading-[1.08] font-semibold">Turn ideas into measurable impact.</h1>
+            <p className="text-lg text-white/75">Capture ideas, let AI prepare the evidence, decide with confidence and track the value delivered.</p>
+          </div>
+          <ol className="space-y-3">
+            {[["Share", "Anyone describes an idea in their own words."], ["Assess", "AI scores it against company priorities, with reasons."], ["Decide & deliver", "Reviewers decide; owners track verified impact."]].map(([t, d], n) => (
+              <li key={t} className="flex items-start gap-3 rounded-2xl border border-white/10 bg-white/[0.06] p-3.5">
+                <span className="bg-brand text-navy grid size-7 shrink-0 place-items-center rounded-lg text-sm font-bold">{n + 1}</span>
+                <span><span className="block font-semibold">{t}</span><span className="block text-sm text-white/70">{d}</span></span>
+              </li>
+            ))}
+          </ol>
         </div>
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/brand/symbol.svg" alt="" aria-hidden className="pointer-events-none absolute -right-24 -bottom-16 w-[420px] opacity-10" />
@@ -141,7 +152,7 @@ export default function LoginPage() {
                     const active = c.name === company
                     return (
                       <button key={c.name} role="radio" aria-checked={active} onClick={() => setCompany(c.name)}
-                        className={`focus-visible:ring-ring flex cursor-pointer items-center gap-3 rounded-xl border p-3 text-left transition-colors focus-visible:ring-2 focus-visible:outline-none ${active ? "border-navy bg-navy text-white" : "bg-card hover:border-brand"}`}>
+                        className={`focus-visible:ring-ring flex cursor-pointer items-center gap-3 rounded-2xl border p-3 text-left transition-colors focus-visible:ring-2 focus-visible:outline-none ${active ? "border-navy bg-navy text-white" : "bg-card hover:border-brand"}`}>
                         <span className={`flex size-10 shrink-0 items-center justify-center rounded-lg ${active ? "bg-white/15" : "bg-muted"}`}>
                           {c.platform ? <ShieldCheck className="size-5" aria-hidden /> : <Building2 className="size-5" aria-hidden />}
                         </span>
@@ -167,7 +178,9 @@ export default function LoginPage() {
                         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                           {list.map((u) => (
                             <button key={u.id} onClick={() => go(u)}
-                              className="bg-card hover:border-brand hover:bg-accent focus-visible:ring-ring cursor-pointer rounded-xl border p-3 text-left transition-colors focus-visible:ring-2 focus-visible:outline-none">
+                              className="bg-card lift focus-visible:ring-ring flex cursor-pointer items-start gap-3 rounded-2xl border p-3 text-left focus-visible:ring-2 focus-visible:outline-none">
+                              <span className="bg-navy grid size-9 shrink-0 place-items-center rounded-full text-xs font-semibold text-white" aria-hidden>{u.name.split(" ").map((p) => p[0]).join("").slice(0, 2)}</span>
+                              <span className="min-w-0 flex-1">
                               <div className="text-sm font-medium">{u.name}</div>
                               <div className="text-muted-foreground truncate text-xs">{u.title ? `${u.title} · ` : ""}{u.department}</div>
                               <div className="mt-1.5 flex flex-wrap gap-1">
@@ -175,6 +188,7 @@ export default function LoginPage() {
                                   <Badge key={r} variant="neutral" className="text-[10px]">{ROLE_LABELS[r]}</Badge>
                                 ))}
                               </div>
+                              </span>
                             </button>
                           ))}
                         </div>

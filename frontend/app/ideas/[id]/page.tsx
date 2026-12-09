@@ -113,9 +113,10 @@ export default function IdeaPage() {
       </nav>
 
       {search.get("new") && i.revision === 1 && (
-        <div role="status" className="flex items-center gap-3 rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-900">
-          <PartyPopper className="size-5 shrink-0" aria-hidden />
-          <span><span className="font-semibold">Submitted.</span> The AI assessment is below while a reviewer picks it up.</span>
+        <div role="status" className="hero-navy relative flex flex-col gap-3 overflow-hidden rounded-2xl p-5 text-white sm:flex-row sm:items-center">
+          <span className="bg-brand text-navy grid size-11 shrink-0 place-items-center rounded-xl motion-safe:animate-in motion-safe:zoom-in-50 motion-safe:duration-500"><PartyPopper className="size-5" aria-hidden /></span>
+          <span className="flex-1"><span className="block text-lg font-semibold">Thanks, your idea is in.</span>
+            <span className="block text-sm text-white/75">AI has scored it (see the AI tab). A reviewer will pick it up next, and you&apos;ll see every step here.</span></span>
         </div>
       )}
 

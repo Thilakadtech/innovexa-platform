@@ -26,7 +26,7 @@ function SheetContent({ className, children, side = "left", ...props }:
         {...props}
       >
         {children}
-        <SheetPrimitive.Close className="focus-visible:ring-ring absolute top-4 right-3 grid size-9 place-items-center rounded-md opacity-80 hover:bg-accent hover:opacity-100 focus-visible:ring-2 focus-visible:outline-none">
+        <SheetPrimitive.Close className="focus-visible:ring-ring absolute top-4 right-3 grid size-9 place-items-center rounded-md opacity-80 hover:bg-white/10 hover:opacity-100 focus-visible:ring-2 focus-visible:outline-none">
           <XIcon className="size-5" />
           <span className="sr-only">Close menu</span>
         </SheetPrimitive.Close>

@@ -3,59 +3,19 @@
 import Link from "next/link"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { useEffect, useState } from "react"
-import {
-  BarChart3, Building2, Building, ClipboardList, Copy, History, House, Inbox, LogOut, Menu, Plus, Rocket, Scale,
-  Lock, Search, ShieldCheck, Sparkles, Users,
-} from "lucide-react"
+import { Bell, Building2, Lock, LogOut, Menu, Plus, Search, ShieldCheck } from "lucide-react"
 
 import { BrandMark } from "@/components/brand"
+import { CommandPalette } from "@/components/command-palette"
 import { Button } from "@/components/ui/button"
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet"
 import { can, isPlatformOnly, routeAccess } from "@/lib/access"
 import { apiFetch, homeFor, signOut, type SessionUser } from "@/lib/api"
 import { ROLE_LABELS } from "@/lib/format"
+import { navFor } from "@/lib/nav"
+import type { IdeaSummary } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import { useSession } from "./use-session"
-
-type Item = { href: string; label: string; icon: React.ElementType; show: (u: SessionUser) => boolean }
-type Group = { label?: string; items: Item[] }
-
-const GROUPS: Group[] = [
-  {
-    items: [
-      { href: "/home", label: "Home", icon: House, show: can.home },
-      { href: "/employee", label: "My ideas", icon: ClipboardList, show: can.submit },
-      { href: "/ideas", label: "Explore ideas", icon: Search, show: can.explore },
-    ],
-  },
-  {
-    label: "Review",
-    items: [
-      { href: "/manager", label: "Review queue", icon: Inbox, show: can.review },
-      { href: "/overlap", label: "Duplicates", icon: Copy, show: can.duplicates },
-    ],
-  },
-  {
-    label: "Delivery",
-    items: [{ href: "/delivery", label: "Initiatives & impact", icon: BarChart3, show: can.delivery }],
-  },
-  {
-    label: "Admin",
-    items: [
-      { href: "/settings?tab=setup", label: "Setup", icon: Rocket, show: can.admin },
-      { href: "/settings?tab=people", label: "People & roles", icon: Users, show: can.admin },
-      { href: "/settings?tab=company", label: "Company profile", icon: Building2, show: can.admin },
-      { href: "/settings?tab=policy", label: "Approval policy", icon: Scale, show: can.admin },
-      { href: "/settings?tab=ai", label: "AI model", icon: Sparkles, show: can.admin },
-      { href: "/settings?tab=audit", label: "Audit log", icon: History, show: can.admin },
-    ],
-  },
-  { items: [{ href: "/company", label: "About the company", icon: Building2, show: can.aboutCompany }] },
-  { label: "Innovexa platform", items: [
-    { href: "/platform", label: "Companies", icon: Building, show: can.platform },
-    { href: "/platform/models", label: "Shared AI models", icon: Sparkles, show: can.platform },
-  ] },
-]
 
 function initials(name: string) {
   return name.split(" ").map((p) => p[0]).join("").slice(0, 2).toUpperCase()
@@ -67,43 +27,37 @@ function isActive(href: string, pathname: string, tab: string | null) {
   return pathname === path || (path !== "/platform" && pathname.startsWith(path + "/"))
 }
 
-function Nav({ user, pathname, onNavigate }: { user: SessionUser; pathname: string; onNavigate?: () => void }) {
+/** Navy navigation rail: calm, always in the same place, one orange action. */
+function Nav({ user, pathname, inbox, onNavigate }: { user: SessionUser; pathname: string; inbox: number; onNavigate?: () => void }) {
   const tab = useSearchParams().get("tab")
   return (
-    <nav className="flex flex-1 flex-col gap-5 overflow-y-auto px-3" aria-label="Main">
+    <nav className="flex flex-1 flex-col gap-6 overflow-y-auto px-3 pb-4" aria-label="Main">
       {can.submit(user) && (
-        <Button asChild className="w-full justify-start" onClick={onNavigate}>
+        <Button asChild size="lg" className="w-full justify-start rounded-xl" onClick={onNavigate}>
           <Link href="/submit"><Plus /> Submit an idea</Link>
         </Button>
       )}
-      {GROUPS.map((g, gi) => {
-        const items = g.items.filter((i) => i.show(user))
-        if (!items.length) return null
-        return (
-          <div key={gi} className="space-y-1">
-            {g.label && <div className="text-muted-foreground px-3 pb-1 text-[11px] font-semibold tracking-wider uppercase">{g.label}</div>}
-            {items.map(({ href, label, icon: Icon }) => {
-              const active = isActive(href, pathname, tab)
-              return (
-                <Link
-                  key={href}
-                  href={href}
-                  onClick={onNavigate}
-                  aria-current={active ? "page" : undefined}
-                  className={cn(
-                    "relative flex min-h-10 items-center gap-3 rounded-lg px-3 text-sm transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-                    active ? "bg-sidebar-accent text-navy font-semibold" : "text-sidebar-foreground/80 hover:bg-muted hover:text-navy"
-                  )}
-                >
-                  {active && <span className="bg-brand absolute inset-y-2 left-0 w-1 rounded-full" aria-hidden />}
-                  <Icon className={cn("size-[18px]", active ? "text-brand" : "text-muted-foreground")} />
-                  {label}
-                </Link>
-              )
-            })}
-          </div>
-        )
-      })}
+      {navFor(user).map((g, gi) => (
+        <div key={gi} className="space-y-0.5">
+          {g.label && <div className="px-3 pb-1.5 text-[11px] font-semibold tracking-wider text-white/60 uppercase">{g.label}</div>}
+          {g.items.map(({ href, label, icon: Icon }) => {
+            const active = isActive(href, pathname, tab)
+            const count = href === "/manager" || (href === "/home" && !can.review(user)) ? inbox : 0
+            return (
+              <Link key={href} href={href} onClick={onNavigate} aria-current={active ? "page" : undefined}
+                className={cn(
+                  "group relative flex min-h-10 items-center gap-3 rounded-xl px-3 text-sm transition-colors focus-visible:ring-2 focus-visible:ring-[#FFB08A] focus-visible:outline-none",
+                  active ? "bg-white/[0.09] font-semibold text-white" : "text-white/75 hover:bg-white/[0.06] hover:text-white"
+                )}>
+                {active && <span className="bg-brand absolute inset-y-2 left-0 w-[3px] rounded-full" aria-hidden />}
+                <Icon className={cn("size-[18px] shrink-0", active ? "text-brand" : "text-white/60 group-hover:text-white/90")} aria-hidden />
+                <span className="flex-1 truncate">{label}</span>
+                {count > 0 && <span className="bg-brand text-navy rounded-full px-1.5 text-[11px] leading-5 font-semibold tabular-nums" aria-label={`${count} waiting`}>{count}</span>}
+              </Link>
+            )
+          })}
+        </div>
+      ))}
     </nav>
   )
 }
@@ -111,15 +65,15 @@ function Nav({ user, pathname, onNavigate }: { user: SessionUser; pathname: stri
 function Workspace({ user, demo }: { user: SessionUser; demo: boolean }) {
   const platform = isPlatformOnly(user)
   return (
-    <div className="mx-3 mb-4 flex items-center gap-3 rounded-xl border bg-card p-3" aria-label="Current workspace">
-      <span className="bg-navy grid size-9 shrink-0 place-items-center rounded-lg text-white">
+    <div className="mx-3 mb-5 flex items-center gap-3 rounded-xl border border-white/10 bg-white/[0.05] p-3" aria-label="Current workspace">
+      <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-white/10 text-white">
         {platform ? <ShieldCheck className="size-[18px]" aria-hidden /> : <Building2 className="size-[18px]" aria-hidden />}
       </span>
       <div className="min-w-0 flex-1">
-        <div className="text-muted-foreground text-[11px] font-medium tracking-wider uppercase">{platform ? "Platform console" : "Company workspace"}</div>
-        <div className="line-clamp-2 text-sm leading-snug font-semibold" title={user.tenant_name ?? ""}>{user.tenant_name ?? "Your company"}</div>
+        <div className="text-[11px] font-medium tracking-wider text-white/60 uppercase">{platform ? "Platform console" : "Workspace"}</div>
+        <div className="truncate text-sm leading-snug font-semibold text-white" title={user.tenant_name ?? ""}>{user.tenant_name ?? "Your company"}</div>
       </div>
-      {demo && !platform && <span className="rounded bg-[#FFF4DA] px-1.5 py-0.5 text-[10px] font-semibold text-[#7A4A06]">DEMO</span>}
+      {demo && !platform && <span className="rounded-md bg-[#FFB02E] px-1.5 py-0.5 text-[10px] font-bold text-[#0B1F3B]">DEMO</span>}
     </div>
   )
 }
@@ -138,16 +92,28 @@ function NoAccess({ reason, home }: { reason: string; home: string }) {
 function UserFooter({ user, onSignOut }: { user: SessionUser; onSignOut: () => void }) {
   const roles = user.roles.map((r) => ROLE_LABELS[r] ?? r).join(", ")
   return (
-    <div className="border-sidebar-border flex items-center gap-3 border-t p-4">
-      <div className="bg-navy grid size-9 shrink-0 place-items-center rounded-full text-xs font-semibold text-white">{initials(user.name)}</div>
+    <div className="flex items-center gap-3 border-t border-white/10 p-4">
+      <div className="bg-brand text-navy grid size-9 shrink-0 place-items-center rounded-full text-xs font-bold">{initials(user.name)}</div>
       <div className="min-w-0 flex-1">
-        <div className="truncate text-sm font-medium">{user.name}</div>
-        <div className="text-muted-foreground truncate text-xs">{roles}</div>
+        <div className="truncate text-sm font-medium text-white">{user.name}</div>
+        <div className="truncate text-xs text-white/60">{roles}</div>
       </div>
-      <Button variant="ghost" size="icon" aria-label={user.password_login ? "Sign out" : "Switch user"} title={user.password_login ? "Sign out" : "Switch user"} onClick={onSignOut}>
+      <Button variant="ghost" size="icon" className="text-white/70 hover:bg-white/10 hover:text-white"
+        aria-label={user.password_login ? "Sign out" : "Switch user"} title={user.password_login ? "Sign out" : "Switch user"} onClick={onSignOut}>
         <LogOut />
       </Button>
     </div>
+  )
+}
+
+function SearchButton({ onOpen, className }: { onOpen: () => void; className?: string }) {
+  return (
+    <button type="button" onClick={onOpen} aria-label="Search pages and ideas (Ctrl K)"
+      className={cn("bg-card hover:border-input text-muted-foreground focus-visible:ring-ring flex h-10 items-center gap-2.5 rounded-xl border px-3 text-sm shadow-xs transition-colors focus-visible:ring-2 focus-visible:outline-none", className)}>
+      <Search className="size-4" aria-hidden />
+      <span className="flex-1 text-left">Search or jump to…</span>
+      <kbd className="bg-muted rounded-md border px-1.5 py-0.5 text-[11px] font-medium">Ctrl K</kbd>
+    </button>
   )
 }
 
@@ -158,6 +124,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const isPublic = pathname === "/" || pathname === "/accept"
   const [demoMode, setDemoMode] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
+  const [paletteOpen, setPaletteOpen] = useState(false)
+  const [inbox, setInbox] = useState(0)
 
   useEffect(() => {
     apiFetch<{ demo_mode?: boolean }>("/api/health").then((h) => setDemoMode(!!h.demo_mode)).catch(() => {})
@@ -167,6 +135,23 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     if (ready && !user && !isPublic) router.replace("/")
   }, [ready, user, isPublic, router])
 
+  // How many ideas wait on this person (triage, review, decision or their own revision).
+  useEffect(() => {
+    if (!user || isPublic || !can.explore(user)) return
+    const load = () => apiFetch<IdeaSummary[]>("/api/ideas?action=true").then((r) => setInbox(r.length)).catch(() => {})
+    load()
+    const t = setInterval(load, 30000)
+    return () => clearInterval(t)
+  }, [user, isPublic, pathname])
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); setPaletteOpen((o) => !o) }
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [])
+
   if (isPublic) return <>{children}</>
   if (!ready || !user) return null
 
@@ -174,50 +159,65 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     await signOut()
     router.replace("/")
   }
-  const sub = null
   const access = routeAccess(pathname, user)
   const isDemo = demoMode && !user.password_login
+  const inboxHref = can.review(user) ? "/manager" : "/employee?group=revise"
 
   return (
     <div className="flex min-h-screen">
       <a href="#main" className="focus:bg-background sr-only z-50 rounded-md p-2 focus:not-sr-only focus:fixed focus:top-2 focus:left-2">Skip to content</a>
-      <aside className="bg-sidebar border-sidebar-border sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-r lg:flex">
-        <Link href={homeFor(user)} className="px-5 py-5"><BrandMark sub={sub} /></Link>
+      <aside className="bg-sidebar dot-grid sticky top-0 hidden h-screen w-[264px] shrink-0 flex-col lg:flex">
+        <Link href={homeFor(user)} className="px-5 pt-6 pb-5"><BrandMark dark /></Link>
         <Workspace user={user} demo={isDemo} />
-        <Nav user={user} pathname={pathname} />
+        <Nav user={user} pathname={pathname} inbox={inbox} />
         <UserFooter user={user} onSignOut={out} />
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
+        {/* Desktop top bar: search first, then what is waiting on you. */}
+        <header className="bg-background/80 sticky top-0 z-30 hidden h-16 items-center gap-3 border-b border-transparent px-10 backdrop-blur-md lg:flex">
+          <SearchButton onOpen={() => setPaletteOpen(true)} className="w-full max-w-md" />
+          <div className="ml-auto flex items-center gap-2">
+            {isDemo && <span role="status" className="rounded-full bg-[#FFF4DA] px-3 py-1 text-xs font-medium text-[#7A4A06]">Demo identity · fictional data</span>}
+            {can.explore(user) && (
+              <Button asChild variant="ghost" size="icon" className="relative" aria-label={inbox ? `${inbox} items need you` : "Nothing needs you"}>
+                <Link href={inboxHref}><Bell className="size-5" />{inbox > 0 && <span className="bg-brand text-navy absolute -top-0.5 -right-0.5 min-w-5 rounded-full px-1 text-[11px] leading-5 font-bold tabular-nums">{inbox}</span>}</Link>
+              </Button>
+            )}
+          </div>
+        </header>
+
         {/* Phone and tablet top bar */}
-        <header className="bg-sidebar/95 border-sidebar-border sticky top-0 z-40 flex h-14 items-center gap-2 border-b px-3 backdrop-blur lg:hidden">
-          <Button variant="ghost" size="icon" aria-label="Open menu" onClick={() => setMenuOpen(true)}><Menu className="size-5" /></Button>
-          <Link href={homeFor(user)} className="min-w-0 shrink-0"><BrandMark sub={sub} /></Link>
-          <span className="text-muted-foreground hidden min-w-0 truncate border-l pl-2 text-xs font-medium sm:block" title="Company workspace">
-            {user.tenant_name}
-          </span>
-          {can.submit(user) && pathname !== "/submit" && (
-            <Button asChild size="sm" className="ml-auto"><Link href="/submit"><Plus /> <span className="hidden sm:inline">Submit idea</span><span className="sm:hidden">New</span></Link></Button>
-          )}
+        <header className="bg-sidebar sticky top-0 z-40 flex h-14 items-center gap-1.5 px-2 lg:hidden">
+          <Button variant="ghost" size="icon" className="text-white hover:bg-white/10 hover:text-white" aria-label="Open menu" onClick={() => setMenuOpen(true)}><Menu className="size-5" /></Button>
+          <Link href={homeFor(user)} className="min-w-0 shrink-0"><BrandMark dark /></Link>
+          <div className="ml-auto flex items-center gap-1">
+            <Button variant="ghost" size="icon" className="text-white hover:bg-white/10 hover:text-white" aria-label="Search" onClick={() => setPaletteOpen(true)}><Search className="size-5" /></Button>
+            {can.explore(user) && (
+              <Button asChild variant="ghost" size="icon" className="relative text-white hover:bg-white/10 hover:text-white" aria-label={inbox ? `${inbox} items need you` : "Nothing needs you"}>
+                <Link href={inboxHref}><Bell className="size-5" />{inbox > 0 && <span className="bg-brand text-navy absolute top-0.5 right-0.5 min-w-5 rounded-full px-1 text-[11px] leading-5 font-bold">{inbox}</span>}</Link>
+              </Button>
+            )}
+            {can.submit(user) && pathname !== "/submit" && (
+              <Button asChild size="sm" className="ml-1"><Link href="/submit"><Plus /> New</Link></Button>
+            )}
+          </div>
         </header>
         <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
-          <SheetContent>
+          <SheetContent className="bg-sidebar dot-grid border-0 text-white">
             <SheetTitle className="sr-only">Menu</SheetTitle>
             <SheetDescription className="sr-only">Main navigation</SheetDescription>
-            <div className="py-5 pr-14 pl-5"><BrandMark sub={sub} /></div>
+            <div className="py-5 pr-14 pl-5"><BrandMark dark /></div>
             <Workspace user={user} demo={isDemo} />
-            <Nav user={user} pathname={pathname} onNavigate={() => setMenuOpen(false)} />
+            <Nav user={user} pathname={pathname} inbox={inbox} onNavigate={() => setMenuOpen(false)} />
             <UserFooter user={user} onSignOut={out} />
           </SheetContent>
         </Sheet>
+        <CommandPalette user={user} open={paletteOpen} onOpenChange={setPaletteOpen} />
 
         <main id="main" className="min-w-0 flex-1">
-          {isDemo && (
-            <div role="status" className="border-b border-amber-200 bg-[#FFF4DA] px-4 py-1.5 text-xs text-[#7A4A06] sm:px-8">
-              Demo identity. Fictional data only.
-            </div>
-          )}
-          <div className="mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 sm:py-8 lg:px-10">
+          {isDemo && <div role="status" className="bg-[#FFF4DA] px-4 py-1.5 text-xs text-[#7A4A06] lg:hidden">Demo identity. Fictional data only.</div>}
+          <div className="mx-auto w-full max-w-[1320px] px-4 py-6 sm:px-6 sm:py-8 lg:px-10 lg:pt-4">
             {access.ok ? children : <NoAccess reason={access.reason} home={homeFor(user)} />}
           </div>
         </main>

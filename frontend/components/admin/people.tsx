@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useState } from "react"
-import { Check, Copy, Link2, MoreHorizontal, Search, UserPlus } from "lucide-react"
+import { Check, Copy, Link2, MoreHorizontal, Search, UserPlus, Pencil } from "lucide-react"
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
@@ -71,6 +71,7 @@ export function PeopleCard() {
   const [editing, setEditing] = useState<Person | null>(null)
   const [busy, setBusy] = useState(false)
   const [q, setQ] = useState("")
+  const [role, setRole] = useState("all")
   const [copied, setCopied] = useState(false)
   const me = getSession()?.id
 
@@ -87,15 +88,16 @@ export function PeopleCard() {
   }
   const showLink = (name: string, path: string) => { setCopied(false); setLink({ name, url: `${window.location.origin}${path}` }) }
 
-  const shown = useMemo(() => (view?.people ?? []).filter((p) =>
-    !q || `${p.name} ${p.email} ${p.department} ${p.roles.map((r) => ROLE_LABELS[r]).join(" ")}`.toLowerCase().includes(q.toLowerCase())), [view, q])
+  const shown = useMemo(() => (view?.people ?? []).filter((p) => role === "all" || p.roles.includes(role)).filter((p) =>
+    !q || `${p.name} ${p.email} ${p.department} ${p.roles.map((r) => ROLE_LABELS[r]).join(" ")}`.toLowerCase().includes(q.toLowerCase())), [view, q, role])
+  const roleCount = (r: string) => (view?.people ?? []).filter((p) => p.roles.includes(r)).length
 
   if (!view) return <p className="text-muted-foreground text-sm">{error || "Loading…"}</p>
   const noDepts = view.departments.length <= 3
 
   const actions = (p: Person) => (
     <div className="flex flex-wrap justify-end gap-1">
-      <Button size="sm" variant="outline" onClick={() => setEditing(p)}>Edit roles</Button>
+      <Button size="sm" variant="ghost" onClick={() => setEditing(p)} aria-label={`Edit roles for ${p.name}`}><Pencil /> Edit</Button>
       {(p.status === "invited" || p.status === "invite_expired") && (
         <Button size="sm" variant="ghost" disabled={busy} onClick={() => run(async () => {
           const r = await apiFetch<{ invite_path: string }>(`/api/tenant/people/${p.id}/invite`, { method: "POST" })
@@ -136,8 +138,16 @@ export function PeopleCard() {
           <Search className="text-muted-foreground absolute top-1/2 left-3 size-4 -translate-y-1/2" />
           <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search people or roles" className="pl-9" aria-label="Search people" />
         </div>
-        <span className="text-muted-foreground text-sm sm:ml-2">{view.people.length} people</span>
+        <span className="text-muted-foreground text-sm sm:ml-2">{shown.length} of {view.people.length} people</span>
         <Button className="sm:ml-auto" onClick={() => { setForm(EMPTY); setInviting(true) }}><UserPlus /> Invite person</Button>
+      </div>
+      <div className="-mx-4 flex gap-2 overflow-x-auto px-4 sm:mx-0 sm:flex-wrap sm:px-0" role="group" aria-label="Filter by role">
+        {[["all", "Everyone", view.people.length] as const, ...(["REV", "SME", "DEP", "LDR", "OWN", "ADM"] as const).map((r) => [r, ROLE_LABELS[r], roleCount(r)] as const)].map(([k, l, n]) => (
+          <button key={k} type="button" aria-pressed={role === k} onClick={() => setRole(k)}
+            className={`focus-visible:ring-ring flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-3.5 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none ${role === k ? "bg-navy border-navy text-white" : "bg-card hover:bg-muted"}`}>
+            {l}<span className={`text-xs tabular-nums ${role === k ? "text-white/70" : "text-muted-foreground"}`}>{n}</span>
+          </button>
+        ))}
       </div>
 
       {/* Desktop table */}
@@ -150,7 +160,9 @@ export function PeopleCard() {
           <TableBody>
             {shown.map((p) => (
               <TableRow key={p.id}>
-                <TableCell className="pl-5"><div className="font-medium">{p.name}</div><div className="text-muted-foreground text-xs">{p.email ?? "–"}</div></TableCell>
+                <TableCell className="pl-5"><div className="flex items-center gap-3">
+                  <span className="bg-navy grid size-9 shrink-0 place-items-center rounded-full text-xs font-semibold text-white" aria-hidden>{p.name.split(" ").map((x) => x[0]).join("").slice(0, 2)}</span>
+                  <span><span className="block font-medium">{p.name}</span>{p.email && <span className="text-muted-foreground block text-xs">{p.email}</span>}</span></div></TableCell>
                 <TableCell>{p.department}</TableCell>
                 <TableCell className="max-w-64 whitespace-normal"><RoleChips roles={p.roles} /></TableCell>
                 <TableCell><Badge variant={STATUS[p.status].v}>{STATUS[p.status].label}</Badge></TableCell>
@@ -167,7 +179,7 @@ export function PeopleCard() {
           <li key={p.id} className="bg-card space-y-3 rounded-xl border p-4 shadow-xs">
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0"><div className="font-medium">{p.name}</div>
-                <div className="text-muted-foreground truncate text-xs">{p.email ?? "–"} · {p.department}</div></div>
+                <div className="text-muted-foreground truncate text-xs">{p.email ? `${p.email} · ` : ""}{p.department}</div></div>
               <Badge variant={STATUS[p.status].v}>{STATUS[p.status].label}</Badge>
             </div>
             <RoleChips roles={p.roles} />

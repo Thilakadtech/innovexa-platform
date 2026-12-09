@@ -5,7 +5,9 @@ import { useSearchParams } from "next/navigation"
 
 import { IdeaTable } from "@/components/idea-table"
 import { Alert, AlertDescription } from "@/components/ui/alert"
-import { Search, X } from "lucide-react"
+import { LayoutGrid, List, Search, X } from "lucide-react"
+import { IdeaCard } from "@/components/idea-card"
+import { ViewToggle, saveView, storedView } from "@/components/view-toggle"
 import { Button } from "@/components/ui/button"
 
 import { PageHeader } from "@/components/page-header"
@@ -30,6 +32,7 @@ function ExploreIdeas() {
   const [kind, setKind] = useState(params.get("type") ?? "all")
   const [error, setError] = useState("")
   const [sort, setSort] = useState("new")
+  const [view, setView] = useState<"cards" | "list">(() => storedView("explore", "cards", ["cards", "list"] as const))
 
   useEffect(() => {
     apiFetch<Meta>("/api/meta").then(setMeta).catch(() => {})
@@ -56,7 +59,9 @@ function ExploreIdeas() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Explore ideas" sub="Build on what colleagues have shared." />
+      <PageHeader title="Explore ideas" sub="Build on what colleagues have shared. Search, filter, then open any idea to comment or back it."
+        actions={<ViewToggle label="View" value={view} onChange={(v) => { setView(v); saveView("explore", v) }}
+          options={[{ value: "cards", label: "Cards", icon: LayoutGrid }, { value: "list", label: "List", icon: List }]} />} />
       {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
       <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
         <div className="relative flex-1 lg:max-w-sm">
@@ -100,7 +105,11 @@ function ExploreIdeas() {
           {filtered && <Button variant="ghost" size="sm" onClick={clear}><X /> Clear filters</Button>}
         </div>
       </div>
-      <Card className="py-0"><IdeaTable ideas={shown} showSubmitter empty={filtered ? "No ideas match these filters." : "No ideas shared yet."} /></Card>
+      {view === "cards" && shown.length > 0 ? (
+        <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{shown.map((i) => <li key={i.id}><IdeaCard i={i} /></li>)}</ul>
+      ) : (
+        <Card className="py-0"><IdeaTable ideas={shown} showSubmitter empty={filtered ? "No ideas match these filters." : "No ideas shared yet."} /></Card>
+      )}
     </div>
   )
 }

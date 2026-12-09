@@ -9,18 +9,18 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        default: "bg-primary text-primary-foreground shadow-xs hover:bg-primary/90",
+        default: "bg-primary text-primary-foreground font-semibold shadow-[0_1px_0_rgba(255,255,255,0.25)_inset,0_1px_2px_rgba(11,31,59,0.12)] hover:bg-[#FF7433] active:bg-[#F25510]",
         destructive: "bg-destructive text-white shadow-xs hover:bg-destructive/90 focus-visible:ring-destructive/20",
-        outline: "border bg-background shadow-xs hover:bg-accent hover:text-accent-foreground",
-        secondary: "bg-secondary text-secondary-foreground shadow-xs hover:bg-secondary/80",
-        ghost: "hover:bg-accent hover:text-accent-foreground",
+        outline: "border border-input bg-card shadow-xs hover:bg-muted hover:text-navy",
+        secondary: "bg-navy text-white shadow-xs hover:bg-navy/90",
+        ghost: "hover:bg-muted hover:text-navy",
         link: "text-primary underline-offset-4 hover:underline",
       },
       size: {
-        default: "h-9 px-4 py-2 has-[>svg]:px-3",
-        sm: "h-8 rounded-md gap-1.5 px-3 has-[>svg]:px-2.5",
-        lg: "h-10 rounded-md px-6 has-[>svg]:px-4",
-        icon: "size-9",
+        default: "h-10 rounded-lg px-4 py-2 has-[>svg]:px-3.5",
+        sm: "h-9 rounded-lg gap-1.5 px-3 has-[>svg]:px-2.5",
+        lg: "h-11 rounded-xl px-6 text-[15px] has-[>svg]:px-5",
+        icon: "size-10 rounded-lg",
       },
     },
     defaultVariants: { variant: "default", size: "default" },

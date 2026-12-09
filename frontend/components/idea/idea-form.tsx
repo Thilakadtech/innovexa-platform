@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { ChevronDown, ChevronRight, Lock } from "lucide-react"
+import { Check, ChevronDown, ChevronRight, Lock } from "lucide-react"
 
 import SimilarIdeasPanel from "@/components/overlap/SimilarIdeasPanel"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -59,19 +59,21 @@ export function IdeaForm({ value, onChange, showSimilar = true, excludeId }: {
     <div className="space-y-5">
       <div className="space-y-2">
         <Label htmlFor="description">Describe your idea <span className="text-destructive">*</span></Label>
-        <Textarea id="description" rows={6} className="text-base" value={value.description} onChange={(e) => set("description")(e.target.value)}
+        <Textarea id="description" rows={6} className="min-h-40 text-base leading-relaxed" value={value.description} onChange={(e) => set("description")(e.target.value)}
           placeholder={growth ? "In your own words: what would we offer or change, and for which clients or users?" : "In your own words: what is the idea and how could it help the company?"} />
+        <p className="text-muted-foreground text-xs">{value.description.trim().length < 10 ? "A sentence or two is enough to start." : "Good. Add the problem it solves and who benefits for a stronger score."}</p>
       </div>
       <div className="space-y-2">
         <Label>Type <span className="text-muted-foreground text-xs font-normal">(optional)</span></Label>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
           {types.map((t) => {
             const on = value.idea_type === t.key
             return (
               <button key={t.key} type="button" aria-pressed={on}
                 onClick={() => onChange({ ...value, idea_type: on ? "" : t.key })}
-                className={`rounded-lg border p-3 text-left text-sm transition-colors ${on ? "border-orange-300 bg-accent ring-1 ring-orange-300" : "hover:bg-muted"} cursor-pointer`}>
-                <span className="block font-medium">{t.label}</span>
+                className={`relative cursor-pointer rounded-xl border p-3 text-left text-sm transition-colors ${on ? "border-navy bg-card ring-navy ring-1" : "bg-card hover:border-input hover:bg-muted/40"}`}>
+                {on && <Check className="bg-navy absolute top-2.5 right-2.5 size-4 rounded-full p-0.5 text-white" aria-hidden />}
+                <span className="block pr-5 font-medium">{t.label}</span>
                 <span className="text-muted-foreground hidden text-xs sm:block">{t.hint}</span>
               </button>
             )

@@ -85,6 +85,13 @@ export const STATUS_STYLES: Record<IdeaStatus, string> = {
   Closed: "bg-slate-200 text-slate-700 border-slate-300",
 }
 
+export const STATUS_DOT: Record<IdeaStatus, string> = {
+  Submitted: "bg-slate-500", "Under Review": "bg-blue-600", "Needs Revision": "bg-amber-500",
+  "Decision Pending": "bg-orange-500", Approved: "bg-green-600", Rejected: "bg-red-600", Parked: "bg-slate-400",
+  Withdrawn: "bg-slate-300", "In Implementation": "bg-teal-500", Implemented: "bg-teal-600",
+  "Impact Verified": "bg-green-700", Closed: "bg-slate-500",
+}
+
 /** One plain line per status: what it means and who acts next (UX spec section 9). */
 export const STATUS_HELP: Record<IdeaStatus, string> = {
   Submitted: "Waiting for a reviewer to triage it",

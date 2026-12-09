@@ -3,7 +3,9 @@
 import Link from "next/link"
 import { Suspense, useEffect, useState } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
-import { CheckCircle2, Flag, Plus, Scale, X, XCircle } from "lucide-react"
+import { CheckCircle2, Flag, LayoutGrid, List, Plus, Scale, X, XCircle } from "lucide-react"
+import { IdeaCard } from "@/components/idea-card"
+import { ViewToggle, saveView, storedView } from "@/components/view-toggle"
 
 import { IdeaTable } from "@/components/idea-table"
 import { PageHeader } from "@/components/page-header"
@@ -33,6 +35,7 @@ function MyIdeas() {
   const [ideas, setIdeas] = useState<IdeaSummary[] | null>(null)
   const [error, setError] = useState("")
   const tab = params.get("group") ?? "all"
+  const [view, setView] = useState<"cards" | "list">(() => storedView("mine", "cards", ["cards", "list"] as const))
   const setTab = (k: string) => router.replace(k === "all" ? "/employee" : `/employee?group=${k}`, { scroll: false })
   useEffect(() => {
     apiFetch<IdeaSummary[]>("/api/ideas?mine=true").then(setIdeas).catch((e) => setError(e.message))
@@ -43,14 +46,16 @@ function MyIdeas() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="My ideas" sub={ideas ? `${ideas.length} submitted` : undefined} />
+      <PageHeader title="My ideas" sub={ideas ? `${ideas.length} submitted. Tap a tile to filter.` : undefined}
+        actions={<ViewToggle label="View" value={view} onChange={(v) => { setView(v); saveView("mine", v) }}
+          options={[{ value: "cards", label: "Cards", icon: LayoutGrid }, { value: "list", label: "List", icon: List }]} />} />
       {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" role="group" aria-label="Filter my ideas">
         {GROUPS.map((x) => {
           const on = tab === x.key
           return (
             <button key={x.key} type="button" aria-pressed={on} onClick={() => setTab(on ? "all" : x.key)}
-              className={cn("bg-card focus-visible:ring-ring flex items-start gap-3 rounded-xl border p-4 text-left shadow-xs transition-colors focus-visible:ring-2 focus-visible:outline-none sm:p-5",
+              className={cn("bg-card focus-visible:ring-ring flex items-start gap-3 rounded-2xl border p-4 text-left shadow-card transition-colors focus-visible:ring-2 focus-visible:outline-none sm:p-5",
                 on ? "border-navy ring-navy ring-1" : "hover:bg-muted/50")}>
               <span className={cn("grid size-10 shrink-0 place-items-center rounded-lg", x.ring)}><x.icon className="size-5" /></span>
               <span className="min-w-0">
@@ -67,7 +72,10 @@ function MyIdeas() {
           <Button variant="ghost" size="sm" onClick={() => setTab("all")}><X /> Show all</Button>
         </div>
       )}
-      <Card className="py-0">
+      {ideas && ideas.length > 0 && view === "cards" ? (
+        shown.length ? <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{shown.map((i) => <li key={i.id}><IdeaCard i={i} /></li>)}</ul>
+          : <p className="text-muted-foreground py-12 text-center text-sm">Nothing in this group.</p>
+      ) : <Card className="py-0">
         {ideas ? (
           ideas.length ? <IdeaTable ideas={shown} showScore={false} empty="Nothing in this group." /> : (
             <div className="flex flex-col items-center gap-3 py-12 text-center">
@@ -76,7 +84,7 @@ function MyIdeas() {
             </div>
           )
         ) : <Skeleton className="m-4 h-32" />}
-      </Card>
+      </Card>}
     </div>
   )
 }

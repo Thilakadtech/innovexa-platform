@@ -76,13 +76,63 @@ export default function PortfolioPage() {
     <div className="grid gap-4">
       <PageHeader className="mb-2" title="Initiatives & impact" sub={`As of ${fmtDate(data.as_of)}${data.simulation_label ? ` · ${data.simulation_label}` : ""}`} />
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <section aria-label="Headline numbers" className="hero-navy relative overflow-hidden rounded-3xl p-2 text-white">
+        <div className="relative grid gap-px overflow-hidden rounded-[20px] sm:grid-cols-2 lg:grid-cols-4">
         <Stat label="Decision turnaround (median)" value={k.decision_turnaround_days_median == null ? "–" : `${k.decision_turnaround_days_median} days`} note={data.kpi_basis?.decision_turnaround ?? `submission to first decision, ${k.decisions_count} decisions`} />
         <Stat label="Approval rate" value={pct(k.approval_rate_pct)} note={data.kpi_basis?.approval_rate ?? `approved ÷ (approved + rejected); ${k.parked} parked`} />
         <Stat label="Implementation rate" value={pct(k.implementation_rate_pct)} note={data.kpi_basis?.implementation_rate ?? "implemented, verified or closed ÷ approved"} />
         <Stat label="Owner coverage" value={pct(k.owner_coverage_pct)} note={(data.kpi_basis?.owner_coverage ? data.kpi_basis.owner_coverage + " " : "") + (k.approved_without_owner.length ? `Needs owner: ${k.approved_without_owner.join(", ")}` : "Every approved idea has an owner.")} />
-      </div>
+        </div>
+      </section>
       {hasRole(getSession(), "ADM", "LDR", "DEP") && <DataQualityCard />}
+
+      <Card>
+        <CardHeader><CardTitle>Initiatives</CardTitle><CardDescription>Approved ideas being delivered. Open one to update milestones or verify results.</CardDescription></CardHeader>
+        <CardContent>
+          <ul className="divide-y md:hidden">
+            {data.initiatives.map((i) => (
+              <li key={i.id}>
+                <Link href={`/delivery/${i.id}`} className="block space-y-2 py-3 active:bg-muted">
+                  <div className="flex items-start justify-between gap-3"><span className="font-medium">{i.title}</span><HealthBadge health={i.health} /></div>
+                  <div className="text-xs text-muted-foreground">{i.owner} · <span className="capitalize">{i.stage.replace("_", " ")}</span> · {i.source_idea_ids.join(", ")}</div>
+                  <div className="flex items-center gap-3"><Progress value={i.milestones_summary.progress_pct} className="h-2 flex-1" />
+                    <span className="text-xs text-muted-foreground tabular-nums">{i.milestones_summary.done}/{i.milestones_summary.total}{i.milestones_summary.overdue ? <span className="text-destructive"> · {i.milestones_summary.overdue} overdue</span> : null}</span></div>
+                </Link>
+              </li>
+            ))}
+          </ul>
+          <div className="hidden md:block">
+          <Table>
+            <TableHeader><TableRow><TableHead>Initiative</TableHead><TableHead>Owner</TableHead><TableHead>Stage</TableHead><TableHead>Health</TableHead><TableHead>Milestones</TableHead><TableHead className="text-right">Verified attainment</TableHead></TableRow></TableHeader>
+            <TableBody>
+              {data.initiatives.map((i) => {
+                const m = i.milestones_summary;
+                return (
+                  <TableRow key={i.id} className="cursor-pointer" onClick={() => open(i.id)}>
+                    <TableCell>
+                      <Link href={`/delivery/${i.id}`} className="font-medium hover:underline" onClick={(e) => e.stopPropagation()}>{i.title}</Link>
+                      <div className="mt-1 flex gap-1">{i.source_idea_ids.map((s) => <Badge key={s} variant="secondary">{s}</Badge>)}</div>
+                    </TableCell>
+                    <TableCell>{i.owner}</TableCell>
+                    <TableCell className="text-xs capitalize">{i.stage.replace("_", " ")}</TableCell>
+                    <TableCell>
+                      <HealthBadge health={i.health} />
+                      {i.suggested_health !== i.health && <div className="mt-1 text-xs text-muted-foreground">System hint: {HEALTH[i.suggested_health].label}</div>}
+                    </TableCell>
+                    <TableCell className="min-w-32">
+                      <Progress value={m.progress_pct} className="h-2" />
+                      <div className="mt-1 text-xs text-muted-foreground">{m.done}/{m.total} done{m.overdue ? <span className="text-destructive"> · {m.overdue} overdue</span> : null}</div>
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">{pct(i.avg_verified_attainment_pct)}{i.awaiting_verification ? <div className="text-xs text-warning">{i.awaiting_verification} awaiting</div> : null}</TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+          </div>
+          <p className="mt-3 text-xs text-muted-foreground">ROI scenario (hours × assumed cost per hour, planned): {inr(t.roi_scenario_planned_annual)} a year. A labelled scenario only, never part of verified results.</p>
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader><CardTitle>Pipeline by status</CardTitle><CardDescription>{k.ideas} ideas · {k.pending_reviews} department reviews pending</CardDescription></CardHeader>
@@ -130,53 +180,6 @@ export default function PortfolioPage() {
         </Card>
       </div>
 
-      <Card>
-        <CardHeader><CardTitle>Initiatives</CardTitle></CardHeader>
-        <CardContent>
-          <ul className="divide-y md:hidden">
-            {data.initiatives.map((i) => (
-              <li key={i.id}>
-                <Link href={`/delivery/${i.id}`} className="block space-y-2 py-3 active:bg-muted">
-                  <div className="flex items-start justify-between gap-3"><span className="font-medium">{i.title}</span><HealthBadge health={i.health} /></div>
-                  <div className="text-xs text-muted-foreground">{i.owner} · <span className="capitalize">{i.stage.replace("_", " ")}</span> · {i.source_idea_ids.join(", ")}</div>
-                  <div className="flex items-center gap-3"><Progress value={i.milestones_summary.progress_pct} className="h-2 flex-1" />
-                    <span className="text-xs text-muted-foreground tabular-nums">{i.milestones_summary.done}/{i.milestones_summary.total}{i.milestones_summary.overdue ? <span className="text-destructive"> · {i.milestones_summary.overdue} overdue</span> : null}</span></div>
-                </Link>
-              </li>
-            ))}
-          </ul>
-          <div className="hidden md:block">
-          <Table>
-            <TableHeader><TableRow><TableHead>Initiative</TableHead><TableHead>Owner</TableHead><TableHead>Stage</TableHead><TableHead>Health</TableHead><TableHead>Milestones</TableHead><TableHead className="text-right">Verified attainment</TableHead></TableRow></TableHeader>
-            <TableBody>
-              {data.initiatives.map((i) => {
-                const m = i.milestones_summary;
-                return (
-                  <TableRow key={i.id} className="cursor-pointer" onClick={() => open(i.id)}>
-                    <TableCell>
-                      <Link href={`/delivery/${i.id}`} className="font-medium hover:underline" onClick={(e) => e.stopPropagation()}>{i.title}</Link>
-                      <div className="mt-1 flex gap-1">{i.source_idea_ids.map((s) => <Badge key={s} variant="secondary">{s}</Badge>)}</div>
-                    </TableCell>
-                    <TableCell>{i.owner}</TableCell>
-                    <TableCell className="text-xs capitalize">{i.stage.replace("_", " ")}</TableCell>
-                    <TableCell>
-                      <HealthBadge health={i.health} />
-                      {i.suggested_health !== i.health && <div className="mt-1 text-xs text-muted-foreground">System hint: {HEALTH[i.suggested_health].label}</div>}
-                    </TableCell>
-                    <TableCell className="min-w-32">
-                      <Progress value={m.progress_pct} className="h-2" />
-                      <div className="mt-1 text-xs text-muted-foreground">{m.done}/{m.total} done{m.overdue ? <span className="text-destructive"> · {m.overdue} overdue</span> : null}</div>
-                    </TableCell>
-                    <TableCell className="text-right tabular-nums">{pct(i.avg_verified_attainment_pct)}{i.awaiting_verification ? <div className="text-xs text-warning">{i.awaiting_verification} awaiting</div> : null}</TableCell>
-                  </TableRow>
-                );
-              })}
-            </TableBody>
-          </Table>
-          </div>
-          <p className="mt-3 text-xs text-muted-foreground">ROI scenario (hours × assumed cost per hour, planned): {inr(t.roi_scenario_planned_annual)} a year. A labelled scenario only, never part of verified results.</p>
-        </CardContent>
-      </Card>
     </div>
   );
 }
@@ -202,12 +205,10 @@ function ImpactCard({ title, desc, rows, tone }: { title: string; desc: string; 
 
 function Stat({ label, value, note }: { label: string; value: string; note: React.ReactNode }) {
   return (
-    <Card>
-      <CardContent>
-        <div className="text-xs text-muted-foreground">{label}</div>
-        <div className="mt-1 text-2xl font-semibold">{value}</div>
-        <div className="mt-1 line-clamp-2 text-xs text-muted-foreground" title={typeof note === "string" ? note : undefined}>{note}</div>
-      </CardContent>
-    </Card>
+    <div className="bg-white/[0.04] p-5">
+      <div className="text-sm text-white/70">{label}</div>
+      <div className="mt-1 text-[34px] leading-tight font-semibold tabular-nums">{value}</div>
+      <div className="mt-1 line-clamp-2 text-xs text-white/60" title={typeof note === "string" ? note : undefined}>{note}</div>
+    </div>
   );
 }
