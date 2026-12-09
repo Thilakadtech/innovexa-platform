@@ -1,9 +1,10 @@
 "use client"
 
 import { useCallback, useEffect, useState } from "react"
-import { Building, CheckCircle2, Copy, Link2, Pause, Play, Plus, Rocket, Search } from "lucide-react"
+import { Building, CheckCircle2, Copy, KeyRound, Link2, Pause, Play, Plus, Rocket, Search } from "lucide-react"
 
 import { PageHeader } from "@/components/page-header"
+import { Pagination, usePaged } from "@/components/pagination"
 import { StatTile } from "@/components/stat-tile"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
@@ -37,6 +38,7 @@ export default function PlatformPage() {
   const [copied, setCopied] = useState(false)
   const [busy, setBusy] = useState(false)
   const [q, setQ] = useState("")
+  const [resetting, setResetting] = useState<{ tenant: TenantRow; admin: TenantRow["admins"][number] } | null>(null)
 
   const load = useCallback(() => {
     apiFetch<{ tenants: TenantRow[] }>("/api/platform/tenants").then((r) => setRows(r.tenants)).catch((e) => setError(e.message))
@@ -52,6 +54,7 @@ export default function PlatformPage() {
   const show = (title: string, path: string) => { setCopied(false); setLink({ title, url: `${window.location.origin}${path}` }) }
 
   const list = (rows ?? []).filter((t) => !q || t.name.toLowerCase().includes(q.toLowerCase()))
+  const pg = usePaged(list, q)
   const count = (s: TenantRow["status"]) => rows?.filter((t) => t.status === s).length ?? "–"
 
   const actions = (t: TenantRow) => (
@@ -62,6 +65,10 @@ export default function PlatformPage() {
           show(`New admin link for ${t.name}`, r.invite_path)
         })}><Link2 /> Admin link</Button>
       )}
+      {t.admins.filter((a) => a.status === "active" && a.email).map((a) => (
+        <Button key={a.id} size="sm" variant="outline" disabled={busy || t.status === "suspended"} onClick={() => setResetting({ tenant: t, admin: a })}
+          title={`Reset password for ${a.name}`}><KeyRound /> Reset password{t.admins.length > 1 ? ` (${a.name.split(" ")[0]})` : ""}</Button>
+      ))}
       {t.status !== "suspended" ? (
         <Button size="sm" variant="ghost" className="text-destructive" disabled={busy || t.is_demo}
           onClick={() => run(async () => { await apiFetch(`/api/platform/tenants/${t.id}/suspend`, { method: "POST" }) })}><Pause /> Suspend</Button>
@@ -71,9 +78,16 @@ export default function PlatformPage() {
       )}
     </div>
   )
+  const none = <span className="text-muted-foreground text-sm">None</span>
+  const adminNames = (t: TenantRow) => t.admins.length
+    ? t.admins.map((a) => <div key={a.id} className="text-sm">{a.name}{a.status !== "active" && <span className="text-muted-foreground text-xs"> · {a.status === "invited" ? "invited" : "demo"}</span>}</div>)
+    : none
+  const adminEmails = (t: TenantRow) => t.admins.length
+    ? t.admins.map((a) => <div key={a.id} className="text-sm">{a.email ?? <span className="text-muted-foreground">No email (demo)</span>}</div>)
+    : none
   const admins = (t: TenantRow) => t.admins.length
-    ? t.admins.map((a) => <div key={a.id} className="text-sm">{a.name} <span className="text-muted-foreground text-xs">· {a.status === "invited" ? "invited" : a.email ?? "demo"}</span></div>)
-    : <span className="text-muted-foreground text-sm">None</span>
+    ? t.admins.map((a) => <div key={a.id} className="text-sm">{a.name} <span className="text-muted-foreground text-xs">· {a.email ?? "demo"}{a.status === "invited" ? " · invited" : ""}</span></div>)
+    : none
 
   return (
     <div className="space-y-6">
@@ -109,27 +123,28 @@ export default function PlatformPage() {
       <Card className="hidden py-0 md:flex">
         <Table>
           <TableHeader><TableRow>
-            <TableHead className="pl-5">Company</TableHead><TableHead>Status</TableHead><TableHead>Admin</TableHead>
+            <TableHead className="pl-5">Company</TableHead><TableHead>Status</TableHead><TableHead>Admin name</TableHead><TableHead>Admin email</TableHead>
             <TableHead className="text-right">People</TableHead><TableHead>Created</TableHead><TableHead className="pr-5"><span className="sr-only">Actions</span></TableHead>
           </TableRow></TableHeader>
           <TableBody>
-            {list.map((t) => (
+            {pg.pageItems.map((t) => (
               <TableRow key={t.id}>
                 <TableCell className="pl-5"><div className="font-medium">{t.name}</div>{t.is_demo && <Badge variant="neutral" className="mt-1">Fictional demo</Badge>}</TableCell>
                 <TableCell><Badge variant={STATUS[t.status].v}>{STATUS[t.status].label}</Badge></TableCell>
-                <TableCell>{admins(t)}</TableCell>
+                <TableCell>{adminNames(t)}</TableCell>
+                <TableCell>{adminEmails(t)}</TableCell>
                 <TableCell className="text-right tabular-nums">{t.people}</TableCell>
                 <TableCell className="text-muted-foreground text-sm">{fmtDate(t.created_at)}</TableCell>
                 <TableCell className="pr-5">{actions(t)}</TableCell>
               </TableRow>
             ))}
-            {rows && !list.length && <TableRow><TableCell colSpan={6} className="text-muted-foreground py-10 text-center">No companies yet.</TableCell></TableRow>}
+            {rows && !list.length && <TableRow><TableCell colSpan={7} className="text-muted-foreground py-10 text-center">No companies yet.</TableCell></TableRow>}
           </TableBody>
         </Table>
       </Card>
 
       <ul className="space-y-3 md:hidden">
-        {list.map((t) => (
+        {pg.pageItems.map((t) => (
           <li key={t.id} className="bg-card space-y-2 rounded-xl border p-4 shadow-xs">
             <div className="flex items-start justify-between gap-2">
               <div className="font-medium">{t.name}</div>
@@ -142,7 +157,32 @@ export default function PlatformPage() {
         ))}
       </ul>
 
+      <Pagination page={pg.page} pages={pg.pages} total={pg.total} onPage={pg.setPage} />
+
       <p className="text-muted-foreground text-xs">Platform admins see company status only, never ideas or company data.</p>
+
+      <Dialog open={!!resetting} onOpenChange={(o) => !o && setResetting(null)}>
+        <DialogContent className="rounded-2xl">
+          <DialogHeader><DialogTitle>Reset admin password?</DialogTitle>
+            <DialogDescription>
+              {resetting && <>{resetting.admin.name} ({resetting.admin.email}) at {resetting.tenant.name} will be signed out everywhere and their
+              current password will stop working. You get a one-time link to send them so they can choose a new password.
+              You never see or set their password.</>}
+            </DialogDescription></DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setResetting(null)}>Cancel</Button>
+            <Button disabled={busy} onClick={async () => {
+              if (!resetting) return
+              const { tenant, admin } = resetting
+              const ok = await run(async () => {
+                const r = await apiFetch<{ invite_path: string }>(`/api/platform/tenants/${tenant.id}/admins/${admin.id}/reset-password`, { method: "POST" })
+                show(`Password reset link for ${admin.name} (${tenant.name})`, r.invite_path)
+              })
+              if (ok) setResetting(null)
+            }}><KeyRound /> Reset password</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="rounded-2xl">

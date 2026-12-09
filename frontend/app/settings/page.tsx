@@ -15,6 +15,7 @@ import { fmtDate, inr } from "@/lib/format"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Paged } from "@/components/pagination"
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -42,7 +43,7 @@ export default function SettingsPage() {
   const tab = useSearchParams().get("tab") ?? "setup"
   const s = SECTIONS[tab] ?? SECTIONS.setup
   return (
-    <div className="max-w-5xl">
+    <div>
       <PageHeader title={s.title} sub={s.sub} />
       {s.body()}
     </div>
@@ -138,9 +139,9 @@ function AuditLog() {
       </CardHeader>
       <CardContent>
         {!shown.length && <p className="text-muted-foreground py-8 text-center text-sm">{rows.length ? "No events match." : "No events yet."}</p>}
-        {shown.length > 0 && <Table>
+        {shown.length > 0 && <Paged items={shown} resetKey={ql}>{(page) => <Table>
           <TableHeader><TableRow><TableHead>When</TableHead><TableHead>Who</TableHead><TableHead>Event</TableHead><TableHead>Idea</TableHead><TableHead>Detail</TableHead></TableRow></TableHeader>
-          <TableBody>{shown.map((r) => (
+          <TableBody>{page.map((r) => (
             <TableRow key={r.id}>
               <TableCell className="text-muted-foreground text-xs whitespace-nowrap">{fmtDate(r.created_at)}</TableCell>
               <TableCell className="text-xs">{r.actor}</TableCell>
@@ -149,7 +150,7 @@ function AuditLog() {
               <TableCell className="max-w-sm text-xs whitespace-normal">{r.note}</TableCell>
             </TableRow>
           ))}</TableBody>
-        </Table>}
+        </Table>}</Paged>}
       </CardContent>
     </Card>
   )

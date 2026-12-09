@@ -94,6 +94,10 @@
 }
 
 @layer utilities {
+  /* Horizontal scrollers such as tab rows: still scroll by touch or trackpad, without a visible bar. */
+  .no-scrollbar { scrollbar-width: none; }
+  .no-scrollbar::-webkit-scrollbar { display: none; }
+
   /* Navy hero band used at the top of role home pages and the sign-in panel. */
   .hero-navy {
     background:

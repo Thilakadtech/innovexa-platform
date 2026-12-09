@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { apiFetch } from "@/lib/api"
+import { StoredKey } from "@/components/admin/stored-key"
 import type { Meta, ProviderInfo } from "@/lib/types"
 
 type AI = Meta["ai"]
@@ -118,7 +119,7 @@ function ModelDialog({ entry, onClose, onSaved }: { entry: ProviderInfo | "new";
           <form onSubmit={save} className="space-y-4">
             <DialogHeader>
               <DialogTitle>{editing ? `Edit ${editing.label}` : `Add ${label || "a model"}`}</DialogTitle>
-              <DialogDescription>The key is encrypted on the server and never shown again.</DialogDescription>
+              <DialogDescription>The key is encrypted on the server. Admins can show or copy it after verifying.</DialogDescription>
             </DialogHeader>
             <div className="space-y-1.5"><Label htmlFor="m-label">Name</Label>
               <Input id="m-label" required maxLength={60} value={label} onChange={(e) => setLabel(e.target.value)} placeholder="e.g. Groq Llama" /></div>
@@ -126,7 +127,10 @@ function ModelDialog({ entry, onClose, onSaved }: { entry: ProviderInfo | "new";
               <div className="space-y-1.5"><Label htmlFor="m-base">Endpoint URL</Label>
                 <Input id="m-base" required type="url" value={base} onChange={(e) => setBase(e.target.value)} placeholder="https://…/v1" /></div>
             )}
-            <div className="space-y-1.5"><Label htmlFor="m-key">API key</Label>
+            {editing?.key_hint && editing.scope !== "platform" && (
+              <div className="space-y-1.5"><Label>Current API key</Label><StoredKey credId={editing.name} hint={editing.key_hint} /></div>
+            )}
+            <div className="space-y-1.5"><Label htmlFor="m-key">{editing?.key_hint ? "Replace key (optional)" : "API key"}</Label>
               <Input id="m-key" type="password" autoComplete="off" spellCheck={false} value={key} onChange={(e) => setKey(e.target.value)}
                 placeholder={editing?.key_hint ? `Keep the current key (····${editing.key_hint})` : "Paste the key"} /></div>
             <div className="space-y-1.5">
@@ -177,9 +181,10 @@ function KeyDialog({ p, onClose, onSaved }: { p: ProviderInfo; onClose: () => vo
         <form onSubmit={save} className="space-y-4">
           <DialogHeader>
             <DialogTitle>{has ? "Change" : "Connect"} {p.label}</DialogTitle>
-            <DialogDescription>The key is encrypted on the server and never shown again.</DialogDescription>
+            <DialogDescription>The key is encrypted on the server. Admins can show or copy it after verifying.</DialogDescription>
           </DialogHeader>
-          <div className="space-y-1.5"><Label htmlFor="api-key">API key</Label>
+          {has && p.key_hint && <div className="space-y-1.5"><Label>Current API key</Label><StoredKey credId={p.name} hint={p.key_hint} /></div>}
+          <div className="space-y-1.5"><Label htmlFor="api-key">{has ? "Replace key (optional)" : "API key"}</Label>
             <Input id="api-key" type="password" autoComplete="off" spellCheck={false} value={key} onChange={(e) => setKey(e.target.value)}
               placeholder={has ? `Keep the current key (····${p.key_hint})` : "Paste the key"} required={!has} /></div>
           {error && <p role="alert" className="text-destructive text-sm">{error}</p>}

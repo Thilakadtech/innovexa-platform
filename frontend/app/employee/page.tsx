@@ -5,6 +5,7 @@ import { Suspense, useEffect, useState } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import { CheckCircle2, Flag, LayoutGrid, List, Plus, Scale, X, XCircle } from "lucide-react"
 import { IdeaCard } from "@/components/idea-card"
+import { Pagination, usePaged } from "@/components/pagination"
 import { ViewToggle, saveView, storedView } from "@/components/view-toggle"
 
 import { IdeaTable } from "@/components/idea-table"
@@ -43,6 +44,7 @@ function MyIdeas() {
   const count = (s: string[]) => ideas?.filter((i) => s.includes(i.status)).length ?? 0
   const g = GROUPS.find((x) => x.key === tab)
   const shown = (ideas ?? []).filter((i) => !g || g.s.includes(i.status))
+  const pg = usePaged(shown, `${tab}|${view}`)
 
   return (
     <div className="space-y-6">
@@ -73,11 +75,11 @@ function MyIdeas() {
         </div>
       )}
       {ideas && ideas.length > 0 && view === "cards" ? (
-        shown.length ? <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{shown.map((i) => <li key={i.id}><IdeaCard i={i} /></li>)}</ul>
+        shown.length ? <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{pg.pageItems.map((i) => <li key={i.id}><IdeaCard i={i} /></li>)}</ul>
           : <p className="text-muted-foreground py-12 text-center text-sm">Nothing in this group.</p>
       ) : <Card className="py-0">
         {ideas ? (
-          ideas.length ? <IdeaTable ideas={shown} showScore={false} empty="Nothing in this group." /> : (
+          ideas.length ? <IdeaTable ideas={pg.pageItems} showScore={false} empty="Nothing in this group." /> : (
             <div className="flex flex-col items-center gap-3 py-12 text-center">
               <p className="text-muted-foreground text-sm">You haven&apos;t submitted an idea yet.</p>
               <Button asChild size="sm"><Link href="/submit"><Plus /> Submit your first idea</Link></Button>
@@ -85,6 +87,7 @@ function MyIdeas() {
           )
         ) : <Skeleton className="m-4 h-32" />}
       </Card>}
+      <Pagination page={pg.page} pages={pg.pages} total={pg.total} onPage={pg.setPage} />
     </div>
   )
 }

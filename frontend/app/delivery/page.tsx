@@ -1,5 +1,6 @@
 "use client";
 import { PageHeader } from "@/components/page-header";
+import { Paged } from "@/components/pagination";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -89,8 +90,9 @@ export default function PortfolioPage() {
       <Card>
         <CardHeader><CardTitle>Initiatives</CardTitle><CardDescription>Approved ideas being delivered. Open one to update milestones or verify results.</CardDescription></CardHeader>
         <CardContent>
+          <Paged items={data.initiatives}>{(page) => <>
           <ul className="divide-y md:hidden">
-            {data.initiatives.map((i) => (
+            {page.map((i) => (
               <li key={i.id}>
                 <Link href={`/delivery/${i.id}`} className="block space-y-2 py-3 active:bg-muted">
                   <div className="flex items-start justify-between gap-3"><span className="font-medium">{i.title}</span><HealthBadge health={i.health} /></div>
@@ -105,7 +107,7 @@ export default function PortfolioPage() {
           <Table>
             <TableHeader><TableRow><TableHead>Initiative</TableHead><TableHead>Owner</TableHead><TableHead>Stage</TableHead><TableHead>Health</TableHead><TableHead>Milestones</TableHead><TableHead className="text-right">Verified attainment</TableHead></TableRow></TableHeader>
             <TableBody>
-              {data.initiatives.map((i) => {
+              {page.map((i) => {
                 const m = i.milestones_summary;
                 return (
                   <TableRow key={i.id} className="cursor-pointer" onClick={() => open(i.id)}>
@@ -130,6 +132,7 @@ export default function PortfolioPage() {
             </TableBody>
           </Table>
           </div>
+          </>}</Paged>
           <p className="mt-3 text-xs text-muted-foreground">ROI scenario (hours × assumed cost per hour, planned): {inr(t.roi_scenario_planned_annual)} a year. A labelled scenario only, never part of verified results.</p>
         </CardContent>
       </Card>

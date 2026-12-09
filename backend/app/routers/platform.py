@@ -21,7 +21,7 @@ from ..auth import Actor, current_user, require
 from ..config import INVITE_DAYS, PLATFORM_TENANT_ID
 from ..departments import ADMIN_DEPARTMENT
 from ..db import engine, get_session
-from ..models import Role, Tenant, User, utcnow
+from ..models import AuthSession, Role, Tenant, User, utcnow
 from ..security import new_token, token_hash
 from ..tenancy import bind_tenant
 
@@ -124,6 +124,39 @@ def reissue_admin_invite(tenant_id: str, user: Actor = Depends(current_user), se
         audit(s, "access", f"{user.name} (Innovexa)", note=f"New admin invitation link for {a.name}")
         s.commit()
     return {"invite_path": f"/accept?token={token}"}
+
+
+@router.post("/tenants/{tenant_id}/admins/{admin_id}/reset-password")
+def reset_admin_password(tenant_id: str, admin_id: str, user: Actor = Depends(current_user),
+                         session: Session = Depends(get_session)):
+    """Support action for a company admin who is locked out: their password is cleared, every session they
+    have is signed out, and a new one-time link lets them choose a new password. The platform admin never
+    sees or sets the password. Audited in both the platform and the tenant workspace."""
+    require(user, Role.PLT, action="manage tenants")
+    t = _tenant(session, tenant_id)
+    with Session(engine) as s:
+        bind_tenant(s, t.id)
+        a = s.get(User, admin_id)
+        if not a or a.tenant_id != t.id or Role.ADM not in (a.roles or []):
+            raise HTTPException(404, "Admin not found in this company")
+        if not a.email:
+            raise HTTPException(409, "Demo identities have no password to reset")
+        if not a.is_active:
+            raise HTTPException(409, "This admin is suspended in their company")
+        token = new_token()
+        a.password_hash = None
+        a.invite_token_hash, a.invite_expires_at = token_hash(token), utcnow() + timedelta(days=INVITE_DAYS)
+        s.add(a)
+        for sess in s.exec(select(AuthSession).where(AuthSession.user_id == a.id, AuthSession.revoked_at == None)).all():  # noqa: E711
+            sess.revoked_at = utcnow()
+            s.add(sess)
+        audit(s, "access", f"{user.name} (Innovexa)", note=f"Password reset for admin {a.name}; new set-password link issued")
+        s.commit()
+        name = a.name
+    audit(session, "access", user.name, actor_id=user.id, note=f"Reset password for {name} (admin of {t.name})")
+    session.commit()
+    ts, users = _all(session)
+    return {"invite_path": f"/accept?token={token}", "tenant": _tenant_row(t, users)}
 
 
 @router.post("/tenants/{tenant_id}/{action}")

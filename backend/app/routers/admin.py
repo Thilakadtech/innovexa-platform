@@ -154,6 +154,45 @@ def delete_ai_key(provider: str, user: Actor = Depends(current_user), session: S
     return {"ai": _ai_view(session)}
 
 
+class RevealIn(BaseModel):
+    password: Optional[str] = Field(default=None, max_length=200)  # accounts that sign in with a password
+    confirm: bool = False  # password-less demo identities (DEMO_MODE only) confirm instead
+
+
+_reveal_failures: dict[str, list] = {}
+
+
+@router.post("/ai/keys/{cred_id}/reveal")
+def reveal_ai_key(cred_id: str, body: RevealIn, user: Actor = Depends(current_user), session: Session = Depends(get_session)):
+    """Show a stored API key to an administrator of the company that owns it, after re-verification:
+    the admin's own password, or in DEMO_MODE an explicit confirmation for password-less demo identities.
+    Platform-shared keys are never revealed to companies (they are not in the company's own rows).
+    Every reveal and every failed attempt is written to the audit log."""
+    import time
+    from ..security import verify_password
+    _ai_admin(user, "view API keys")
+    me = session.get(User, user.id)
+    now = time.time()
+    fails = [t for t in _reveal_failures.get(user.id, []) if now - t < 900]
+    if len(fails) >= 5:
+        raise HTTPException(429, "Too many wrong passwords. Try again in 15 minutes.")
+    if me and me.password_hash:
+        if not verify_password(body.password or "", me.password_hash):
+            _reveal_failures[user.id] = fails + [now]
+            audit(session, "access", user.name, actor_id=user.id, note=f"API key reveal refused (wrong password): {cred_id}")
+            session.commit()
+            raise HTTPException(403, "Wrong password")
+    elif not (DEMO_MODE and body.confirm):
+        raise HTTPException(403, "Confirm that you want to see this key")
+    c = load_credentials(session).get(cred_id) or {}
+    if not c.get("api_key"):
+        raise HTTPException(404, "No stored key for this model")
+    _reveal_failures.pop(user.id, None)
+    audit(session, "access", user.name, actor_id=user.id, note=f"API key revealed: {cred_id} (ending {c.get('hint')})")
+    session.commit()
+    return {"api_key": c["api_key"]}
+
+
 class ModelIn(BaseModel):
     label: str = Field(min_length=1, max_length=60)
     kind: Literal["openai", "gemini", "anthropic"] = "openai"

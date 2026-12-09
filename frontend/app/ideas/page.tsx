@@ -7,6 +7,7 @@ import { IdeaTable } from "@/components/idea-table"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { LayoutGrid, List, Search, X } from "lucide-react"
 import { IdeaCard } from "@/components/idea-card"
+import { Pagination, usePaged } from "@/components/pagination"
 import { ViewToggle, saveView, storedView } from "@/components/view-toggle"
 import { Button } from "@/components/ui/button"
 
@@ -55,6 +56,7 @@ function ExploreIdeas() {
     return r
   }, [ideas, sort])
   const filtered = q.trim() !== "" || status !== "all" || dept !== "all" || kind !== "all"
+  const pg = usePaged(shown, `${q}|${status}|${dept}|${kind}|${sort}|${view}`)
   const clear = () => { setQ(""); setStatus("all"); setDept("all"); setKind("all") }
 
   return (
@@ -106,10 +108,11 @@ function ExploreIdeas() {
         </div>
       </div>
       {view === "cards" && shown.length > 0 ? (
-        <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{shown.map((i) => <li key={i.id}><IdeaCard i={i} /></li>)}</ul>
+        <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{pg.pageItems.map((i) => <li key={i.id}><IdeaCard i={i} /></li>)}</ul>
       ) : (
-        <Card className="py-0"><IdeaTable ideas={shown} showSubmitter empty={filtered ? "No ideas match these filters." : "No ideas shared yet."} /></Card>
+        <Card className="py-0"><IdeaTable ideas={pg.pageItems} showSubmitter empty={filtered ? "No ideas match these filters." : "No ideas shared yet."} /></Card>
       )}
+      <Pagination page={pg.page} pages={pg.pages} total={pg.total} onPage={pg.setPage} />
     </div>
   )
 }

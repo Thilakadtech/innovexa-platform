@@ -89,3 +89,42 @@ def test_new_priority_with_blank_id_is_accepted(client):
                                             "strategic_priorities": [{"id": "", "label": "Faster launches"}]})
     assert r.status_code == 200, r.text
     assert r.json()["active"]["strategic_priorities"][0]["id"].startswith("priority-")
+
+
+def test_platform_admin_resets_company_admin_password(client):
+    import app.main as main
+    d = create(client).json()
+    tid, aid = d["tenant"]["id"], d["tenant"]["admins"][0]["id"]
+    a = TestClient(main.app, headers=XRW)
+    a.post("/api/auth/accept", json={"token": d["invite_path"].split("token=")[1], "password": "Strong-Pass-12345"})
+    assert a.get("/api/me").status_code == 200
+    # tenant admins and employees cannot use it
+    assert client.post(f"/api/platform/tenants/{tid}/admins/{aid}/reset-password", headers=ADM).status_code == 403
+    r = client.post(f"/api/platform/tenants/{tid}/admins/{aid}/reset-password", headers=PLT)
+    assert r.status_code == 200, r.text
+    assert r.json()["tenant"]["admins"][0]["status"] == "invited"
+    assert a.get("/api/me").status_code == 401  # signed out everywhere
+    assert a.post("/api/auth/login", json={"email": "ada@acme.example", "password": "Strong-Pass-12345"}).status_code == 401
+    b = TestClient(main.app, headers=XRW)
+    assert b.post("/api/auth/accept", json={"token": r.json()["invite_path"].split("token=")[1],
+                                            "password": "Newer-Pass-67890"}).status_code == 200
+    # demo admin has no password; unknown admin or other tenant's user is refused
+    assert client.post("/api/platform/tenants/t-corvanta/admins/u-omar/reset-password", headers=PLT).status_code == 409
+    assert client.post(f"/api/platform/tenants/{tid}/admins/u-omar/reset-password", headers=PLT).status_code == 404
+
+
+def test_password_admin_reveals_key_with_password(client):
+    import app.main as main
+    d = create(client).json()
+    a = TestClient(main.app, headers=XRW)
+    a.post("/api/auth/accept", json={"token": d["invite_path"].split("token=")[1], "password": "Strong-Pass-12345"})
+    mid = a.post("/api/ai/models", json={"label": "Groq", "base_url": "https://api.groq.com/openai/v1",
+                                         "model": "m", "api_key": "gsk_pw_SECRET_99887766"}).json()["id"]
+    url = f"/api/ai/keys/{mid}/reveal"
+    assert a.post(url, json={"confirm": True}).status_code == 403  # confirm is not enough with a password account
+    assert a.post(url, json={"password": "wrong-password-x"}).status_code == 403
+    r = a.post(url, json={"password": "Strong-Pass-12345"})
+    assert r.status_code == 200 and r.json()["api_key"] == "gsk_pw_SECRET_99887766"
+    for _ in range(5):
+        a.post(url, json={"password": "wrong-password-x"})
+    assert a.post(url, json={"password": "Strong-Pass-12345"}).status_code == 429

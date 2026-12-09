@@ -6,6 +6,7 @@ import { Check, Copy, Link2, MoreHorizontal, Search, UserPlus, Pencil } from "lu
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Pagination, usePaged } from "@/components/pagination"
 import { Card } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -90,6 +91,7 @@ export function PeopleCard() {
 
   const shown = useMemo(() => (view?.people ?? []).filter((p) => role === "all" || p.roles.includes(role)).filter((p) =>
     !q || `${p.name} ${p.email} ${p.department} ${p.roles.map((r) => ROLE_LABELS[r]).join(" ")}`.toLowerCase().includes(q.toLowerCase())), [view, q, role])
+  const pg = usePaged(shown, `${q}|${role}`)
   const roleCount = (r: string) => (view?.people ?? []).filter((p) => p.roles.includes(r)).length
 
   if (!view) return <p className="text-muted-foreground text-sm">{error || "Loading…"}</p>
@@ -141,7 +143,7 @@ export function PeopleCard() {
         <span className="text-muted-foreground text-sm sm:ml-2">{shown.length} of {view.people.length} people</span>
         <Button className="sm:ml-auto" onClick={() => { setForm(EMPTY); setInviting(true) }}><UserPlus /> Invite person</Button>
       </div>
-      <div className="-mx-4 flex gap-2 overflow-x-auto px-4 sm:mx-0 sm:flex-wrap sm:px-0" role="group" aria-label="Filter by role">
+      <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto overflow-y-hidden px-4 sm:mx-0 sm:flex-wrap sm:px-0" role="group" aria-label="Filter by role">
         {[["all", "Everyone", view.people.length] as const, ...(["REV", "SME", "DEP", "LDR", "OWN", "ADM"] as const).map((r) => [r, ROLE_LABELS[r], roleCount(r)] as const)].map(([k, l, n]) => (
           <button key={k} type="button" aria-pressed={role === k} onClick={() => setRole(k)}
             className={`focus-visible:ring-ring flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-3.5 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none ${role === k ? "bg-navy border-navy text-white" : "bg-card hover:bg-muted"}`}>
@@ -158,7 +160,7 @@ export function PeopleCard() {
             <TableHead>Status</TableHead><TableHead className="pr-5 text-right"><span className="sr-only">Actions</span><MoreHorizontal className="ml-auto size-4" aria-hidden /></TableHead>
           </TableRow></TableHeader>
           <TableBody>
-            {shown.map((p) => (
+            {pg.pageItems.map((p) => (
               <TableRow key={p.id}>
                 <TableCell className="pl-5"><div className="flex items-center gap-3">
                   <span className="bg-navy grid size-9 shrink-0 place-items-center rounded-full text-xs font-semibold text-white" aria-hidden>{p.name.split(" ").map((x) => x[0]).join("").slice(0, 2)}</span>
@@ -175,7 +177,7 @@ export function PeopleCard() {
 
       {/* Phone cards */}
       <ul className="space-y-3 md:hidden">
-        {shown.map((p) => (
+        {pg.pageItems.map((p) => (
           <li key={p.id} className="bg-card space-y-3 rounded-xl border p-4 shadow-xs">
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0"><div className="font-medium">{p.name}</div>
@@ -187,6 +189,7 @@ export function PeopleCard() {
           </li>
         ))}
       </ul>
+      <Pagination page={pg.page} pages={pg.pages} total={pg.total} onPage={pg.setPage} />
 
       <Dialog open={inviting} onOpenChange={setInviting}>
         <DialogContent className="max-h-[90vh] overflow-y-auto rounded-2xl sm:max-w-2xl">

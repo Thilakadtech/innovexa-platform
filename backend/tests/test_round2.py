@@ -197,3 +197,24 @@ def test_platform_models_are_shared_without_their_keys(client):
     assert shared["scope"] == "platform" and shared["configured"] and secret not in str(v)
     assert client.delete(f"/api/ai/models/{mid}", headers=ADMIN).status_code == 404  # only the platform removes it
     assert client.get("/api/ai/view", headers=EMP).status_code == 403
+
+
+def test_admin_reveals_company_key_only_after_verification(client, monkeypatch):
+    secret = "gsk_reveal_SECRET_12345678"
+    r = client.post("/api/ai/models", headers=ADMIN, json={"label": "Groq", "base_url": "https://api.groq.com/openai/v1",
+                                                           "model": "llama-x", "api_key": secret})
+    mid = r.json()["id"]
+    url = f"/api/ai/keys/{mid}/reveal"
+    assert client.post(url, headers=MGR, json={"confirm": True}).status_code == 403  # not an admin
+    assert client.post(url, headers=ADMIN, json={}).status_code == 403  # demo identity must confirm
+    r = client.post(url, headers=ADMIN, json={"confirm": True})
+    assert r.status_code == 200 and r.json()["api_key"] == secret
+    audit = client.get("/api/audit", headers=ADMIN).text
+    assert "API key revealed" in audit and secret not in audit
+    # platform-shared keys are never revealed to a company
+    p = client.post("/api/ai/models", headers=PLT, json={"label": "Grok", "base_url": "https://api.x.ai/v1",
+                                                         "model": "g", "api_key": "xai-PLATFORM-KEY-1234"}).json()["id"]
+    assert client.post(f"/api/ai/keys/{p}/reveal", headers=ADMIN, json={"confirm": True}).status_code == 404
+    # without demo mode, a password-less identity cannot reveal at all
+    monkeypatch.setattr("app.routers.admin.DEMO_MODE", False)
+    assert client.post(url, headers=ADMIN, json={"confirm": True}).status_code == 403

@@ -3,9 +3,10 @@
 import Link from "next/link"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { useEffect, useState } from "react"
-import { Bell, Building2, Lock, LogOut, Menu, Plus, Search, ShieldCheck } from "lucide-react"
+import { Building2, Lock, LogOut, Menu, Plus, Search, ShieldCheck } from "lucide-react"
 
 import { BrandMark } from "@/components/brand"
+import { NotificationsBell } from "@/components/notifications"
 import { CommandPalette } from "@/components/command-palette"
 import { Button } from "@/components/ui/button"
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet"
@@ -125,7 +126,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [demoMode, setDemoMode] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const [paletteOpen, setPaletteOpen] = useState(false)
-  const [inbox, setInbox] = useState(0)
+  const [inboxItems, setInboxItems] = useState<IdeaSummary[]>([])
+  const inbox = inboxItems.length
 
   useEffect(() => {
     apiFetch<{ demo_mode?: boolean }>("/api/health").then((h) => setDemoMode(!!h.demo_mode)).catch(() => {})
@@ -138,7 +140,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   // How many ideas wait on this person (triage, review, decision or their own revision).
   useEffect(() => {
     if (!user || isPublic || !can.explore(user)) return
-    const load = () => apiFetch<IdeaSummary[]>("/api/ideas?action=true").then((r) => setInbox(r.length)).catch(() => {})
+    const load = () => apiFetch<IdeaSummary[]>("/api/ideas?action=true").then(setInboxItems).catch(() => {})
     load()
     const t = setInterval(load, 30000)
     return () => clearInterval(t)
@@ -180,9 +182,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div className="ml-auto flex items-center gap-2">
             {isDemo && <span role="status" className="rounded-full bg-[#FFF4DA] px-3 py-1 text-xs font-medium text-[#7A4A06]">Demo identity · fictional data</span>}
             {can.explore(user) && (
-              <Button asChild variant="ghost" size="icon" className="relative" aria-label={inbox ? `${inbox} items need you` : "Nothing needs you"}>
-                <Link href={inboxHref}><Bell className="size-5" />{inbox > 0 && <span className="bg-brand text-navy absolute -top-0.5 -right-0.5 min-w-5 rounded-full px-1 text-[11px] leading-5 font-bold tabular-nums">{inbox}</span>}</Link>
-              </Button>
+              <NotificationsBell items={inboxItems} allHref={inboxHref} />
             )}
           </div>
         </header>
@@ -194,9 +194,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div className="ml-auto flex items-center gap-1">
             <Button variant="ghost" size="icon" className="text-white hover:bg-white/10 hover:text-white" aria-label="Search" onClick={() => setPaletteOpen(true)}><Search className="size-5" /></Button>
             {can.explore(user) && (
-              <Button asChild variant="ghost" size="icon" className="relative text-white hover:bg-white/10 hover:text-white" aria-label={inbox ? `${inbox} items need you` : "Nothing needs you"}>
-                <Link href={inboxHref}><Bell className="size-5" />{inbox > 0 && <span className="bg-brand text-navy absolute top-0.5 right-0.5 min-w-5 rounded-full px-1 text-[11px] leading-5 font-bold">{inbox}</span>}</Link>
-              </Button>
+              <NotificationsBell items={inboxItems} allHref={inboxHref} dark />
             )}
             {can.submit(user) && pathname !== "/submit" && (
               <Button asChild size="sm" className="ml-1"><Link href="/submit"><Plus /> New</Link></Button>
@@ -217,7 +215,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         <main id="main" className="min-w-0 flex-1">
           {isDemo && <div role="status" className="bg-[#FFF4DA] px-4 py-1.5 text-xs text-[#7A4A06] lg:hidden">Demo identity. Fictional data only.</div>}
-          <div className="mx-auto w-full max-w-[1320px] px-4 py-6 sm:px-6 sm:py-8 lg:px-10 lg:pt-4">
+          <div className="w-full px-4 py-6 sm:px-6 sm:py-8 lg:px-10 lg:pt-4">
             {access.ok ? children : <NoAccess reason={access.reason} home={homeFor(user)} />}
           </div>
         </main>

@@ -56,7 +56,7 @@ export default function InitiativePage() {
   const a = i.assumptions;
 
   return (
-    <div className="mx-auto grid max-w-6xl gap-4">
+    <div className="grid gap-4">
       <Link href="/delivery" className="text-sm text-muted-foreground hover:underline">← Initiatives &amp; impact</Link>
       <div>
         <h1 className="text-2xl font-semibold tracking-tight sm:text-[28px]">{i.title}</h1>

@@ -103,7 +103,7 @@ export default function IdeaPage() {
   }
 
   return (
-    <div className="mx-auto max-w-6xl space-y-5">
+    <div className="space-y-5">
       <nav aria-label="Breadcrumb" className="text-muted-foreground flex items-center gap-1.5 text-sm">
         <Link href={d.is_submitter ? "/employee" : isStaff ? "/manager" : "/ideas"} className="hover:text-navy inline-flex items-center gap-1">
           <ArrowLeft className="size-4" /> {d.is_submitter ? "My ideas" : isStaff ? "Review queue" : "Ideas"}
@@ -178,7 +178,7 @@ export default function IdeaPage() {
 
         <div className="min-w-0">
           <Tabs value={tab} onValueChange={setTab} className="gap-5">
-            <TabsList className="bg-transparent h-auto w-full justify-start gap-1 overflow-x-auto rounded-none border-b p-0">
+            <TabsList className="bg-transparent h-auto w-full justify-start gap-1 overflow-x-auto overflow-y-hidden no-scrollbar rounded-none border-b p-0">
               {[
                 ["overview", "Overview", null],
                 ["ai", "AI", d.evaluation?.status === "pending" ? "…" : null],
@@ -187,7 +187,7 @@ export default function IdeaPage() {
                 ["activity", "Activity", null],
               ].map(([v, label, n]) => (
                 <TabsTrigger key={v as string} value={v as string}
-                  className="data-[state=active]:border-brand data-[state=active]:text-navy text-muted-foreground -mb-px h-10 flex-1 rounded-none sm:flex-none border-0 border-b-2 border-transparent px-2 text-[13px] font-medium sm:px-3 sm:text-sm data-[state=active]:bg-transparent data-[state=active]:shadow-none">
+                  className="data-[state=active]:border-brand data-[state=active]:text-navy text-muted-foreground h-10 flex-1 rounded-none sm:flex-none border-0 border-b-2 border-transparent px-2 text-[13px] font-medium sm:px-3 sm:text-sm data-[state=active]:bg-transparent data-[state=active]:shadow-none">
                   {label}{n != null && <span className="bg-muted text-muted-foreground ml-1.5 rounded-full px-1.5 text-[11px] tabular-nums">{n}</span>}
                 </TabsTrigger>
               ))}
@@ -273,7 +273,7 @@ function Empty({ icon: Icon, title, text }: { icon: React.ElementType; title: st
 
 function PageSkeleton() {
   return (
-    <div className="mx-auto max-w-6xl space-y-5" aria-busy="true" aria-label="Loading idea">
+    <div className="space-y-5" aria-busy="true" aria-label="Loading idea">
       <div className="bg-muted h-4 w-40 animate-pulse rounded" />
       <div className="bg-card space-y-4 rounded-2xl border p-6">
         <div className="bg-muted h-5 w-32 animate-pulse rounded" />

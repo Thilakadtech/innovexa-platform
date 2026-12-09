@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react"
 import { Columns3, List, Search } from "lucide-react"
 
 import { IdeaCard } from "@/components/idea-card"
+import { Pagination, usePaged } from "@/components/pagination"
 import { IdeaTable } from "@/components/idea-table"
 import { PageHeader } from "@/components/page-header"
 import { ViewToggle, saveView, storedView } from "@/components/view-toggle"
@@ -46,6 +47,7 @@ export default function ReviewQueue() {
     return matches.filter(t.filter).sort((a, b) => (tab === "triage" ? (b.weighted_score ?? 0) - (a.weighted_score ?? 0) : 0))
   }, [matches, tab])
 
+  const pg = usePaged(shown, `${tab}|${q}`)
   const count = (f: (i: IdeaSummary) => boolean) => (ideas ?? []).filter(f).length
   const mineCount = count(TABS[0].filter)
 
@@ -60,7 +62,7 @@ export default function ReviewQueue() {
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
         {view === "list" && (
           <Tabs value={tab} onValueChange={setTab} className="min-w-0">
-            <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
+            <div className="no-scrollbar -mx-4 overflow-x-auto overflow-y-hidden px-4 sm:mx-0 sm:px-0">
               <TabsList>
                 {TABS.map((t) => <TabsTrigger key={t.key} value={t.key}>{t.label} <span className={cn("rounded-full px-1.5 text-xs tabular-nums", t.key === "mine" && count(t.filter) ? "bg-brand text-navy font-semibold" : "text-muted-foreground")}>{count(t.filter)}</span></TabsTrigger>)}
               </TabsList>
@@ -74,7 +76,8 @@ export default function ReviewQueue() {
       </div>
 
       {view === "list" ? (
-        <Card className="py-0"><IdeaTable ideas={shown} showSubmitter showAction empty={tab === "mine" ? "You're all caught up." : "Nothing here."} /></Card>
+        <><Card className="py-0"><IdeaTable ideas={pg.pageItems} showSubmitter showAction empty={tab === "mine" ? "You're all caught up." : "Nothing here."} /></Card>
+        <Pagination page={pg.page} pages={pg.pages} total={pg.total} onPage={pg.setPage} /></>
       ) : (
         <div className="-mx-4 overflow-x-auto px-4 pb-2 sm:mx-0 sm:px-0">
           <div className="grid min-w-[880px] grid-cols-4 gap-4">
