@@ -13,7 +13,7 @@ from typing import Optional
 from fastapi import Depends, HTTPException, Request
 from sqlmodel import Session, select
 
-from .config import DEMO_MODE, SESSION_COOKIE, TRIAGE_USER_IDS
+from .config import DEMO_MODE, PLATFORM_TENANT_ID, SESSION_COOKIE, TRIAGE_USER_IDS
 from .db import get_session
 from .models import AuthSession, Idea, IdeaAccess, ReviewAssignment, Role, Tenant, User, utcnow
 from .security import token_hash
@@ -87,7 +87,8 @@ def current_user(request: Request, session: Session = Depends(get_session)) -> A
     if t.status == "pending_setup" and Role.ADM not in (u.roles or []):
         # An unfinished workspace is open to its administrators only (onboarding spec section 4, step 7).
         raise HTTPException(403, "Your organisation's workspace is still being set up")
-    if not request.cookies.get(SESSION_COOKIE) and not t.is_demo:
+    if not request.cookies.get(SESSION_COOKIE) and not t.is_demo and not (
+            DEMO_MODE and t.id == PLATFORM_TENANT_ID and not u.password_hash):
         raise HTTPException(401, "Please sign in")
     bind_tenant(session, u.tenant_id)
     return actor_from(u)

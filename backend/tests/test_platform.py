@@ -1,0 +1,80 @@
+"""Platform console: tenant creation with a first Company Admin, suspend/restore, no tenant content.
+All names and emails are fictional test data."""
+from fastapi.testclient import TestClient
+
+from tests.conftest import as_, EMP
+from tests.test_auth import XRW
+
+PLT = {**as_("u-platform-demo"), **XRW}
+ADM = {**as_("u-omar"), **XRW}
+
+
+def create(c, name="Acme Pilot (fictional)", email="ada@acme.example"):
+    return c.post("/api/platform/tenants", headers=PLT,
+                  json={"name": name, "admin_name": "Ada Admin", "admin_email": email})
+
+
+def test_platform_admin_creates_tenant_and_admin_accepts(client):
+    r = create(client)
+    assert r.status_code == 201, r.text
+    d = r.json()
+    t = d["tenant"]
+    assert t["status"] == "pending_setup" and t["admins"][0]["status"] == "invited"
+    ids = [x["id"] for x in client.get("/api/platform/tenants", headers=PLT).json()["tenants"]]
+    assert t["id"] in ids and "t-platform" not in ids
+    import app.main as main
+    a = TestClient(main.app, headers=XRW)
+    token = d["invite_path"].split("token=")[1]
+    r = a.post("/api/auth/accept", json={"token": token, "password": "Strong-Pass-12345"})
+    assert r.status_code == 200 and r.json()["tenant_status"] == "pending_setup"
+    me = a.get("/api/me").json()
+    assert me["tenant_name"] == "Acme Pilot (fictional)" and "ADM" in me["roles"]
+    # new tenant starts empty: no Corvanta sample data, no demo ideas
+    assert a.get("/api/tenant/setup").status_code == 200
+    rows = {x["id"]: x for x in client.get("/api/platform/tenants", headers=PLT).json()["tenants"]}
+    assert rows[t["id"]]["admins"][0]["status"] == "active"
+
+
+def test_duplicates_refused(client):
+    assert create(client).status_code == 201
+    assert create(client, name="ACME pilot (Fictional)", email="other@acme.example").status_code == 409
+    assert create(client, name="Other Co", email="ada@acme.example").status_code == 409
+    assert create(client, name="Bad Email Co", email="nope").status_code == 422
+
+
+def test_only_platform_admins(client):
+    assert client.get("/api/platform/tenants", headers=ADM).status_code == 403
+    assert client.post("/api/platform/tenants", headers={**EMP, **XRW},
+                       json={"name": "X Co", "admin_name": "X Y", "admin_email": "x@x.example"}).status_code == 403
+
+
+def test_platform_admin_sees_no_tenant_content(client):
+    r = client.get("/api/ideas", headers=PLT)
+    assert r.status_code == 403 or r.json() == [] or r.json().get("items", []) == []
+
+
+def test_suspend_restore_and_reissue(client):
+    t = create(client).json()["tenant"]
+    r = client.post(f"/api/platform/tenants/{t['id']}/admin-invite", headers=PLT)
+    assert r.status_code == 200 and "token=" in r.json()["invite_path"]
+    assert client.post(f"/api/platform/tenants/{t['id']}/suspend", headers=PLT).json()["status"] == "suspended"
+    assert client.post(f"/api/platform/tenants/{t['id']}/suspend", headers=PLT).status_code == 409
+    assert client.post(f"/api/platform/tenants/{t['id']}/restore", headers=PLT).json()["status"] == "pending_setup"
+    assert client.post("/api/platform/tenants/t-platform/suspend", headers=PLT).status_code == 404
+
+
+def test_new_company_names_its_own_departments(client):
+    d = create(client).json()
+    import app.main as main
+    a = TestClient(main.app, headers=XRW)
+    a.post("/api/auth/accept", json={"token": d["invite_path"].split("token=")[1], "password": "Strong-Pass-12345"})
+    assert a.get("/api/tenant/departments").json()["departments"] == []  # nothing invented
+    checks = {c["key"]: c for c in a.get("/api/tenant/setup").json()["checks"]}
+    assert checks["departments"]["done"] is False
+    r = a.put("/api/tenant/departments", json={"departments": ["Ad Ops", "ad ops", " Data  Science ", "Other"]})
+    assert r.status_code == 200 and r.json()["departments"] == ["Ad Ops", "Data Science"]
+    assert "Ad Ops" in a.get("/api/meta").json()["departments"]
+    assert {c["key"]: c for c in a.get("/api/tenant/setup").json()["checks"]}["departments"]["done"] is True
+    assert a.put("/api/tenant/departments", json={"departments": []}).status_code == 422
+    # the demo company is untouched
+    assert "Ad Ops" not in client.get("/api/meta", headers=as_("u-omar")).json()["departments"]

@@ -17,8 +17,9 @@ from sqlmodel import Session, select
 
 from ..audit import audit
 from ..auth import Actor, current_user, require
-from ..company import active_profile
-from ..config import INVITE_DAYS, USER_DEPARTMENTS
+from ..company import active_profile, is_demo_tenant
+from ..config import INVITE_DAYS
+from ..departments import idea_departments, save_departments, stored_departments, user_departments
 from ..db import get_session
 from ..models import AuthSession, Role, Tenant, User, utcnow
 from ..policy import active_policy
@@ -69,9 +70,10 @@ def _clean_roles(roles: list[str]) -> list[str]:
     return sorted(rs | {Role.EMP}, key=ROLES.index)
 
 
-def _check_department(dept: str) -> None:
-    if dept not in USER_DEPARTMENTS:
-        raise HTTPException(422, f"Department must be one of: {', '.join(USER_DEPARTMENTS)}")
+def _check_department(session: Session, dept: str) -> None:
+    allowed = user_departments(session)
+    if dept not in allowed:
+        raise HTTPException(422, f"Department must be one of: {', '.join(allowed)}")
 
 
 def _active_admins(session: Session) -> list[User]:
@@ -97,7 +99,7 @@ def _get(session: Session, user_id: str) -> User:
 def people(user: Actor = Depends(current_user), session: Session = Depends(get_session)):
     require(user, Role.ADM, action="manage people")
     return {"people": [person_view(u) for u in session.exec(select(User).order_by(User.name)).all()],
-            "roles": [{"code": r, "label": Role.LABELS[r]} for r in ROLES], "departments": USER_DEPARTMENTS}
+            "roles": [{"code": r, "label": Role.LABELS[r]} for r in ROLES], "departments": user_departments(session)}
 
 
 @router.post("/people", status_code=201)
@@ -108,7 +110,7 @@ def invite(body: PersonIn, user: Actor = Depends(current_user), session: Session
     email = body.email.strip().lower()
     if not EMAIL_RE.match(email):
         raise HTTPException(422, "Enter a valid email address")
-    _check_department(body.department)
+    _check_department(session, body.department)
     roles = _clean_roles(body.roles)
     if session.exec(select(User).where(User.email == email).execution_options(skip_tenant=True)).first():
         raise HTTPException(409, "Someone with this email already has an account")
@@ -141,7 +143,7 @@ def update_person(user_id: str, body: PersonUpdate, user: Actor = Depends(curren
     """Change department/roles. Past decisions and review authorship are not rewritten (they store names/ids)."""
     require(user, Role.ADM, action="change roles")
     u = _get(session, user_id)
-    _check_department(body.department)
+    _check_department(session, body.department)
     roles = _clean_roles(body.roles)
     if Role.ADM not in roles and Role.ADM in (u.roles or []):
         if u.id == user.id:
@@ -201,6 +203,9 @@ def setup_checks(session: Session) -> list[dict]:
         {"key": "policy", "label": "Approval policy reviewed and saved by an administrator", "required": True,
          "done": pol.created_by != "system",
          "hint": "The starting threshold is only an example. Review it and save your own version."},
+        {"key": "departments", "label": "Departments added", "required": True,
+         "done": bool(stored_departments(session)) or is_demo_tenant(session),
+         "hint": "List the departments ideas come from and are routed to."},
         {"key": "approvers", "label": "At least one department head or leadership approver", "required": True,
          "done": bool(has_role(Role.DEP, Role.LDR)), "hint": "Invite or assign a Department head or Leadership role."},
         {"key": "reviewers", "label": "At least one reviewer to triage ideas", "required": True,
@@ -208,6 +213,29 @@ def setup_checks(session: Session) -> list[dict]:
         {"key": "employees", "label": "People invited to submit ideas", "required": False,
          "done": len(users) > len(has_role(Role.ADM)), "hint": "Invite employees from the People tab."},
     ]
+
+
+class DepartmentsIn(BaseModel):
+    departments: list[str] = Field(max_length=60)
+
+
+@router.get("/departments")
+def departments(user: Actor = Depends(current_user), session: Session = Depends(get_session)):
+    return {"departments": [d for d in idea_departments(session) if d != "Other"],
+            "people_departments": user_departments(session)}
+
+
+@router.put("/departments")
+def set_departments(body: DepartmentsIn, user: Actor = Depends(current_user), session: Session = Depends(get_session)):
+    """The company's own department list (used for ideas, routing and people). Renaming or removing a
+    department never changes existing ideas or people; they keep the name they were saved with."""
+    require(user, Role.ADM, action="edit departments")
+    clean = save_departments(session, body.departments)
+    if not clean:
+        raise HTTPException(422, "Add at least one department")
+    audit(session, "settings_changed", user.name, actor_id=user.id, note=f"Departments: {', '.join(clean)}")
+    session.commit()
+    return departments(user, session)
 
 
 @router.get("/setup")

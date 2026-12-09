@@ -61,3 +61,15 @@ SUNITA = as_("u-sunita")  # leadership
 NEHA = as_("u-neha")      # implementation owner
 LAKSHMI = as_("u-lakshmi")  # DBA reviewer, DBA head, owner (IDEA-007 initiative)
 ADMIN = as_("u-omar")     # administrator
+
+
+def set_departments(tenant_id: str, names=("Admin", "Dev", "Finance", "Operations")) -> None:
+    """New companies start with no departments; tests give them a fictional list."""
+    from sqlmodel import Session as _S
+    from app.db import engine
+    from app.departments import save_departments
+    from app.tenancy import bind_tenant
+    with _S(engine) as s:
+        bind_tenant(s, tenant_id)
+        save_departments(s, list(names))
+        s.commit()

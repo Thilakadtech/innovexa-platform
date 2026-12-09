@@ -45,9 +45,11 @@ class Role:
     DEP = "DEP"   # department head
     LDR = "LDR"   # leadership
     OWN = "OWN"   # implementation owner
-    ADM = "ADM"   # administrator
+    ADM = "ADM"   # administrator (Company Admin of one tenant)
+    PLT = "PLT"   # Innovexa platform admin: manages tenants, never sees tenant content
     LABELS = {EMP: "Employee", REV: "Reviewer", SME: "Specialist (SME)", DEP: "Department head",
-              LDR: "Leadership", OWN: "Implementation owner", ADM: "Administrator"}
+              LDR: "Leadership", OWN: "Implementation owner", ADM: "Administrator",
+              PLT: "Platform admin"}
 
 
 class Tenant(SQLModel, table=True):

@@ -4,117 +4,159 @@ import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
 import { useEffect, useState } from "react"
 import {
-  BarChart3, Bot, Building2, ClipboardList, Copy, Inbox, Lightbulb, LogOut, PlusCircle, Search, Settings,
+  BarChart3, Building2, Building, ClipboardList, Copy, Inbox, LogOut, Menu, Plus, Search, Settings,
 } from "lucide-react"
 
+import { BrandMark } from "@/components/brand"
 import { Button } from "@/components/ui/button"
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet"
 import { apiFetch, hasRole, homeFor, signOut, type SessionUser } from "@/lib/api"
 import { ROLE_LABELS } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { useSession } from "./use-session"
 
 type Item = { href: string; label: string; icon: React.ElementType; show: (u: SessionUser) => boolean }
-const NAV: Item[] = [
-  { href: "/manager", label: "Review queue", icon: Inbox, show: (u) => hasRole(u, "REV", "SME", "DEP", "LDR") },
-  { href: "/ideas", label: "Explore ideas", icon: Search, show: () => true },
-  { href: "/employee", label: "My ideas", icon: ClipboardList, show: () => true },
-  { href: "/submit", label: "Submit an idea", icon: PlusCircle, show: (u) => hasRole(u, "EMP") },
-  { href: "/overlap", label: "Overlaps", icon: Copy, show: (u) => hasRole(u, "REV") },
-  { href: "/delivery", label: "Portfolio & impact", icon: BarChart3, show: () => true },
-  { href: "/company", label: "About the company", icon: Building2, show: () => true },
-  { href: "/settings", label: "Admin settings", icon: Settings, show: (u) => hasRole(u, "ADM") },
+type Group = { label?: string; items: Item[] }
+
+const isPlatformOnly = (u: SessionUser) => hasRole(u, "PLT") && !hasRole(u, "EMP", "ADM")
+
+const GROUPS: Group[] = [
+  {
+    items: [
+      { href: "/manager", label: "Review queue", icon: Inbox, show: (u) => hasRole(u, "REV", "SME", "DEP", "LDR") },
+      { href: "/employee", label: "My ideas", icon: ClipboardList, show: (u) => !isPlatformOnly(u) },
+      { href: "/ideas", label: "All ideas", icon: Search, show: (u) => !isPlatformOnly(u) },
+      { href: "/overlap", label: "Overlaps", icon: Copy, show: (u) => hasRole(u, "REV") },
+      { href: "/delivery", label: "Impact", icon: BarChart3, show: (u) => !isPlatformOnly(u) },
+      { href: "/company", label: "Company", icon: Building2, show: (u) => !isPlatformOnly(u) },
+    ],
+  },
+  { label: "Admin", items: [{ href: "/settings", label: "Workspace admin", icon: Settings, show: (u) => hasRole(u, "ADM") }] },
+  { label: "Innovexa", items: [{ href: "/platform", label: "Tenants", icon: Building, show: (u) => hasRole(u, "PLT") }] },
 ]
+
+function initials(name: string) {
+  return name.split(" ").map((p) => p[0]).join("").slice(0, 2).toUpperCase()
+}
+
+function Nav({ user, pathname, onNavigate }: { user: SessionUser; pathname: string; onNavigate?: () => void }) {
+  return (
+    <nav className="flex flex-1 flex-col gap-5 overflow-y-auto px-3" aria-label="Main">
+      {hasRole(user, "EMP") && (
+        <Button asChild className="w-full justify-start" onClick={onNavigate}>
+          <Link href="/submit"><Plus /> Submit an idea</Link>
+        </Button>
+      )}
+      {GROUPS.map((g, gi) => {
+        const items = g.items.filter((i) => i.show(user))
+        if (!items.length) return null
+        return (
+          <div key={gi} className="space-y-1">
+            {g.label && <div className="text-muted-foreground px-3 pb-1 text-[11px] font-semibold tracking-wider uppercase">{g.label}</div>}
+            {items.map(({ href, label, icon: Icon }) => {
+              const active = pathname === href || pathname.startsWith(href + "/")
+              return (
+                <Link
+                  key={href}
+                  href={href}
+                  onClick={onNavigate}
+                  aria-current={active ? "page" : undefined}
+                  className={cn(
+                    "relative flex min-h-10 items-center gap-3 rounded-lg px-3 text-sm transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+                    active ? "bg-sidebar-accent text-navy font-semibold" : "text-sidebar-foreground/80 hover:bg-muted hover:text-navy"
+                  )}
+                >
+                  {active && <span className="bg-brand absolute inset-y-2 left-0 w-1 rounded-full" aria-hidden />}
+                  <Icon className={cn("size-[18px]", active ? "text-brand" : "text-muted-foreground")} />
+                  {label}
+                </Link>
+              )
+            })}
+          </div>
+        )
+      })}
+    </nav>
+  )
+}
+
+function UserFooter({ user, onSignOut }: { user: SessionUser; onSignOut: () => void }) {
+  const roles = user.roles.filter((r) => r !== "EMP" || user.roles.length === 1).map((r) => ROLE_LABELS[r] ?? r).join(", ")
+  return (
+    <div className="border-sidebar-border flex items-center gap-3 border-t p-4">
+      <div className="bg-navy grid size-9 shrink-0 place-items-center rounded-full text-xs font-semibold text-white">{initials(user.name)}</div>
+      <div className="min-w-0 flex-1">
+        <div className="truncate text-sm font-medium">{user.name}</div>
+        <div className="text-muted-foreground truncate text-xs">{roles}</div>
+      </div>
+      <Button variant="ghost" size="icon" aria-label={user.password_login ? "Sign out" : "Switch user"} title={user.password_login ? "Sign out" : "Switch user"} onClick={onSignOut}>
+        <LogOut />
+      </Button>
+    </div>
+  )
+}
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const { user, ready } = useSession()
   const pathname = usePathname()
   const router = useRouter()
-  const isLogin = pathname === "/" || pathname === "/accept" // public pages: sign-in and invitation
+  const isPublic = pathname === "/" || pathname === "/accept"
   const [demoMode, setDemoMode] = useState(false)
+  const [menuOpen, setMenuOpen] = useState(false)
 
   useEffect(() => {
     apiFetch<{ demo_mode?: boolean }>("/api/health").then((h) => setDemoMode(!!h.demo_mode)).catch(() => {})
   }, [])
 
   useEffect(() => {
-    if (ready && !user && !isLogin) router.replace("/")
-  }, [ready, user, isLogin, router])
+    if (ready && !user && !isPublic) router.replace("/")
+  }, [ready, user, isPublic, router])
 
-  if (isLogin) return <>{children}</>
+  if (isPublic) return <>{children}</>
   if (!ready || !user) return null
 
-  const items = NAV.filter((i) => i.show(user))
+  const out = async () => {
+    await signOut()
+    router.replace("/")
+  }
+  const sub = user.tenant_name ?? null
+
   return (
     <div className="flex min-h-screen">
-      <aside className="bg-sidebar border-sidebar-border sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r md:flex">
-        <Link href={homeFor(user)} className="flex items-center gap-2 px-5 py-5">
-          <div className="bg-primary text-primary-foreground grid size-8 place-items-center rounded-lg">
-            <Lightbulb className="size-4" />
-          </div>
-          <div>
-            <div className="font-semibold leading-tight">Innovexa</div>
-            <div className="text-muted-foreground max-w-40 truncate text-xs" title={user.tenant_name ?? undefined}>{user.tenant_name ?? "Innovation platform"}</div>
-          </div>
-        </Link>
-        <nav className="flex flex-1 flex-col gap-1 px-3">
-          {items.map(({ href, label, icon: Icon }) => (
-            <Link
-              key={href}
-              href={href}
-              className={cn(
-                "flex items-center gap-2 rounded-md px-3 py-2 text-sm transition-colors",
-                pathname === href || pathname.startsWith(href + "/")
-                  ? "bg-sidebar-accent text-accent-foreground font-medium"
-                  : "text-sidebar-foreground hover:bg-sidebar-accent/60"
-              )}
-            >
-              <Icon className="size-4" />
-              {label}
-            </Link>
-          ))}
-        </nav>
-        <div className="border-sidebar-border border-t p-4">
-          <div className="flex items-center gap-2 text-sm">
-            <div className="bg-secondary text-secondary-foreground grid size-8 place-items-center rounded-full text-xs font-semibold">
-              {user.name.split(" ").map((p) => p[0]).join("").slice(0, 2)}
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="truncate font-medium">{user.name}</div>
-              <div className="text-muted-foreground truncate text-xs">
-                {user.roles.filter((r) => r !== "EMP" || user.roles.length === 1).map((r) => ROLE_LABELS[r]).join(", ")} · {user.department}
-              </div>
-            </div>
-            <Button
-              variant="ghost"
-              size="icon"
-              title={user.password_login ? "Sign out" : "Switch user"}
-              onClick={async () => {
-                await signOut()
-                router.replace("/")
-              }}
-            >
-              <LogOut />
-            </Button>
-          </div>
-          <div className="text-muted-foreground mt-3 flex items-center gap-1 text-[11px]">
-            <Bot className="size-3" /> AI recommends. People decide.
-          </div>
-        </div>
+      <a href="#main" className="focus:bg-background sr-only z-50 rounded-md p-2 focus:not-sr-only focus:fixed focus:top-2 focus:left-2">Skip to content</a>
+      <aside className="bg-sidebar border-sidebar-border sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-r lg:flex">
+        <Link href={homeFor(user)} className="px-5 py-5"><BrandMark sub={sub} /></Link>
+        <Nav user={user} pathname={pathname} />
+        <UserFooter user={user} onSignOut={out} />
       </aside>
-      <main className="min-w-0 flex-1">
-        {demoMode && !user.password_login && (
-          <div role="status" className="border-b border-amber-200 bg-amber-50 px-6 py-1.5 text-xs text-amber-900">
-            Demo mode: you picked a demo identity, which is not a real sign-in. Use fictional data only.
-          </div>
-        )}
-        {/* Mobile nav */}
-        <div className="flex gap-1 overflow-x-auto border-b px-3 py-2 md:hidden">
-          {items.map(({ href, label }) => (
-            <Link key={href} href={href} className={cn("whitespace-nowrap rounded px-2 py-1 text-xs", pathname.startsWith(href) && "bg-accent font-medium")}>{label}</Link>
-          ))}
-        </div>
-        <div className="mx-auto max-w-6xl px-6 py-8">{children}</div>
-      </main>
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        {/* Phone and tablet top bar */}
+        <header className="bg-sidebar/95 border-sidebar-border sticky top-0 z-40 flex h-14 items-center gap-2 border-b px-3 backdrop-blur lg:hidden">
+          <Button variant="ghost" size="icon" aria-label="Open menu" onClick={() => setMenuOpen(true)}><Menu className="size-5" /></Button>
+          <Link href={homeFor(user)} className="min-w-0"><BrandMark sub={sub} /></Link>
+          {hasRole(user, "EMP") && (
+            <Button asChild size="sm" className="ml-auto"><Link href="/submit"><Plus /> <span className="hidden sm:inline">Submit idea</span><span className="sm:hidden">New</span></Link></Button>
+          )}
+        </header>
+        <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
+          <SheetContent>
+            <SheetTitle className="sr-only">Menu</SheetTitle>
+            <SheetDescription className="sr-only">Main navigation</SheetDescription>
+            <div className="px-5 py-5"><BrandMark sub={sub} /></div>
+            <Nav user={user} pathname={pathname} onNavigate={() => setMenuOpen(false)} />
+            <UserFooter user={user} onSignOut={out} />
+          </SheetContent>
+        </Sheet>
+
+        <main id="main" className="min-w-0 flex-1">
+          {demoMode && !user.password_login && (
+            <div role="status" className="border-b border-amber-200 bg-[#FFF4DA] px-4 py-1.5 text-xs text-[#7A4A06] sm:px-8">
+              Demo identity. Fictional data only.
+            </div>
+          )}
+          <div className="mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 sm:py-8 lg:px-10">{children}</div>
+        </main>
+      </div>
     </div>
   )
 }

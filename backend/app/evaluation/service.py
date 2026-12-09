@@ -8,6 +8,7 @@ from typing import Optional
 from sqlmodel import Session
 
 from ..company import active_profile, as_dict, priorities, reference_pattern
+from ..departments import idea_departments
 from ..config import AI_ACTOR, AI_FALLBACK_TO_OFFLINE, CRITERIA, DEPARTMENTS, IDEA_TYPE_KEYS, PROMPT_VERSION, RUBRIC_VERSION
 from ..models import Evaluation, HistoryEvent, Idea, utcnow
 from ..tenancy import bind_tenant
@@ -45,7 +46,7 @@ def sanitise(report: AIReport, idea_id: str, profile: Optional[dict] = None) -> 
         c.references = [r for r in dict.fromkeys(c.references)
                         if ok.match(r) and (".priority-" not in r or r.split(".")[-1] in ids)]
     report.strategic_priorities = [p for p in report.strategic_priorities if p.priority_id in ids]
-    report.suggested_departments = [d for d in report.suggested_departments if d.department in DEPARTMENTS]
+    report.suggested_departments = [d for d in report.suggested_departments if d.department in (profile.get("departments") or DEPARTMENTS)]
     return report
 
 
@@ -95,6 +96,7 @@ def run_evaluation(engine, evaluation_id: int, provider: Optional[str] = None, m
         bind_tenant(session, ev.tenant_id)  # the job works only inside the idea's tenant
         idea = session.get(Idea, ev.idea_id)
         profile = as_dict(active_profile(session))
+        profile["departments"] = idea_departments(session)
         fields = idea_fields(idea, profile)
         note = None
         try:

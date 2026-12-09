@@ -30,34 +30,49 @@
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar-accent: var(--sidebar-accent);
   --color-sidebar-border: var(--sidebar-border);
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-sans: var(--font-georama), "Inter", ui-sans-serif, system-ui, "Segoe UI", Roboto, Arial, sans-serif;
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-info: var(--info);
+  --color-navy: var(--brand-navy);
+  --color-brand: var(--brand-orange);
+  --color-teal: var(--brand-teal);
+  --color-amber: var(--brand-amber);
 }
 
-/* Light enterprise theme with restrained indigo accents */
+/* Innovexa brand tokens (Brand Identity & UI Style Guide v1.0). Orange is the action colour, never success. */
 :root {
-  --radius: 0.625rem;
-  --background: oklch(0.985 0.002 270);
-  --foreground: oklch(0.2 0.02 270);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.2 0.02 270);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.2 0.02 270);
-  --primary: oklch(0.47 0.2 277);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.96 0.01 277);
-  --secondary-foreground: oklch(0.3 0.06 277);
-  --muted: oklch(0.965 0.005 270);
-  --muted-foreground: oklch(0.52 0.02 270);
-  --accent: oklch(0.95 0.025 277);
-  --accent-foreground: oklch(0.3 0.08 277);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.91 0.008 270);
-  --input: oklch(0.91 0.008 270);
-  --ring: oklch(0.6 0.15 277);
-  --sidebar: oklch(1 0 0);
-  --sidebar-foreground: oklch(0.25 0.02 270);
-  --sidebar-accent: oklch(0.95 0.025 277);
-  --sidebar-border: oklch(0.91 0.008 270);
+  --radius: 0.75rem; /* cards 12px; controls use radius-md (8px+), dialogs radius-xl (16px) */
+  --brand-navy: #0B1F3B;
+  --brand-orange: #FF621A;
+  --brand-amber: #FFB02E;
+  --brand-cobalt: #2563EB;
+  --brand-teal: #0FB5A5;
+  --background: #F8FAFC;           /* Canvas */
+  --foreground: #0B1F3B;           /* Ink Navy */
+  --card: #FFFFFF;
+  --card-foreground: #0B1F3B;
+  --popover: #FFFFFF;
+  --popover-foreground: #0B1F3B;
+  --primary: #FF621A;              /* Vibrant Orange: primary actions */
+  --primary-foreground: #0B1F3B;   /* navy label: 5.5:1 (white on orange is 3:1 and fails AA) */
+  --secondary: #E6F8F6;            /* Mint */
+  --secondary-foreground: #0B5F57;
+  --muted: #F1F5F9;
+  --muted-foreground: #526174;     /* Text Secondary: 6.0:1 on canvas */
+  --accent: #FFF1E8;               /* pale orange surface for selection and hover */
+  --accent-foreground: #0B1F3B;
+  --destructive: #DC2626;
+  --success: #15803D;
+  --warning: #B45309;
+  --info: #2563EB;
+  --border: #E5E7EB;               /* Slate */
+  --input: #D5DAE1;
+  --ring: #2563EB;                 /* Cobalt focus ring, visible on orange and white */
+  --sidebar: #FFFFFF;
+  --sidebar-foreground: #0B1F3B;
+  --sidebar-accent: #FFF1E8;
+  --sidebar-border: #E5E7EB;
 }
 
 @layer base {
@@ -66,5 +81,9 @@
   }
   body {
     @apply bg-background text-foreground;
+  }
+  h1, h2, h3 { letter-spacing: -0.01em; }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
   }
 }

@@ -23,6 +23,8 @@ def pilot(client):
         s.add(User(id="u-pat", name="Pat Pilot", department="Admin", roles=[Role.EMP, Role.ADM],
                    email="pat@pilot.example", password_hash=hash_password(PW)))
         s.commit()
+    from tests.conftest import set_departments
+    set_departments("t-pilot")
     import app.routers.auth as auth
     auth._failures.clear()
     import app.main as main

@@ -48,7 +48,7 @@ export function ideaTypeStyle(t: string | null | undefined) {
 }
 
 export const ROLE_LABELS: Record<string, string> = {
-  EMP: "Employee", REV: "Reviewer", SME: "Specialist", DEP: "Dept head", LDR: "Leadership", OWN: "Owner", ADM: "Admin",
+  EMP: "Employee", REV: "Reviewer", SME: "Specialist", DEP: "Dept head", LDR: "Leadership", OWN: "Owner", ADM: "Admin", PLT: "Platform admin",
 }
 
 export const RECOMMENDATION_LABELS: Record<string, string> = {

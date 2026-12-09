@@ -27,7 +27,7 @@ Judge every idea against THIS company: its domains, products, clients, skills, p
 An idea outside the company's domains or capabilities can still be good, but say so under feasibility
 and alignment, and cite {src}.company.
 
-Allowed departments: {", ".join(DEPARTMENTS)}
+Allowed departments: {", ".join((profile or {}).get("departments") or DEPARTMENTS)}
 
 Idea types:
 {TYPES}

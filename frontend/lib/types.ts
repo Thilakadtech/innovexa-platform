@@ -1,4 +1,4 @@
-export type RoleCode = "EMP" | "REV" | "SME" | "DEP" | "LDR" | "OWN" | "ADM"
+export type RoleCode = "EMP" | "REV" | "SME" | "DEP" | "LDR" | "OWN" | "ADM" | "PLT"
 export type IdeaStatus =
   | "Submitted" | "Under Review" | "Needs Revision" | "Decision Pending" | "Approved" | "Rejected" | "Parked"
   | "Withdrawn" | "In Implementation" | "Implemented" | "Impact Verified" | "Closed"

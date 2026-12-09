@@ -7,7 +7,8 @@ from sqlmodel import Session, select
 from ..audit import audit
 from ..auth import Actor, current_user, hidden_idea_ids, require
 from ..company import active_profile, as_dict, source
-from ..config import CRITERIA, DEMO_MODE, SESSION_COOKIE, DEPARTMENTS, IDEA_TYPES, PROMPT_VERSION, RUBRIC_VERSION
+from ..departments import idea_departments
+from ..config import CRITERIA, DEMO_MODE, PLATFORM_TENANT_ID, SESSION_COOKIE, DEPARTMENTS, IDEA_TYPES, PROMPT_VERSION, RUBRIC_VERSION
 from ..db import get_session
 from ..evaluation.providers import PROVIDERS, resolve
 from ..models import AppSetting, ApprovalPolicy, CompanyProfile, Decision, HistoryEvent, Idea, Role, Status, Tenant, User
@@ -31,7 +32,8 @@ def users(request: Request, session: Session = Depends(get_session)):
     tenants = {t.id: t for t in session.exec(select(Tenant)).all()}
     users = session.exec(select(User).order_by(User.id).execution_options(skip_tenant=True)).all()
     return [{**user_public(u), "tenant_name": tenants[u.tenant_id].name}
-            for u in users if u.tenant_id in tenants and tenants[u.tenant_id].is_demo and not u.password_hash]
+            for u in users if u.tenant_id in tenants and not u.password_hash
+            and (tenants[u.tenant_id].is_demo or u.tenant_id == PLATFORM_TENANT_ID)]
 
 
 def user_public(u: User) -> dict:
@@ -52,7 +54,7 @@ def meta(user: Actor = Depends(current_user), session: Session = Depends(get_ses
     p = active_policy(session)
     prof = as_dict(active_profile(session))
     return {
-        "departments": DEPARTMENTS, "statuses": Status.ALL, "criteria": CRITERIA,
+        "departments": idea_departments(session), "statuses": Status.ALL, "criteria": CRITERIA,
         "rubric_version": RUBRIC_VERSION, "prompt_version": PROMPT_VERSION,
         "strategic_priorities": prof["strategic_priorities"], "profile_source": source(prof),
         "company": {"name": prof["name"], "industry": prof["industry"], "version": prof["version"]},

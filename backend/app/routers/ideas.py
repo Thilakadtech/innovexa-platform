@@ -8,7 +8,8 @@ from sqlmodel import Session, select
 
 from ..audit import audit
 from ..auth import Actor, can_view, current_user, grant, granted_ids, is_submitter
-from ..config import DEPARTMENTS, GROWTH_TYPES, LLM_PROVIDER, TRIAGE_USER_IDS
+from ..departments import idea_departments
+from ..config import GROWTH_TYPES, LLM_PROVIDER, TRIAGE_USER_IDS
 from ..db import engine, get_session
 from ..evaluation.providers import ProviderError, resolve
 from ..evaluation.service import create_pending, run_evaluation
@@ -141,8 +142,9 @@ def grant_routed(session: Session, idea: Idea, route: dict) -> None:
 @router.post("/ideas", status_code=201)
 def submit_idea(body: IdeaIn, bg: BackgroundTasks, user: Actor = Depends(current_user),
                 session: Session = Depends(get_session)):
-    department = (body.department or "").strip() or (user.department if user.department in DEPARTMENTS else "Other")
-    if department not in DEPARTMENTS:
+    allowed = idea_departments(session)
+    department = (body.department or "").strip() or (user.department if user.department in allowed else "Other")
+    if department not in allowed:
         raise HTTPException(422, f"Unknown department {department}")
     fields = dict(title=(body.title or "").strip() or derive_title(body.description), department=department,
                   description=body.description.strip(), expected_impact=(body.expected_impact or "").strip(),
@@ -282,7 +284,8 @@ def set_routing(idea_id: str, body: RoutingIn, user: Actor = Depends(current_use
         raise HTTPException(403, "You cannot route your own idea; another reviewer must triage it")
     if idea.status not in (Status.SUBMITTED, Status.UNDER_REVIEW, Status.PARKED):
         raise HTTPException(409, f"Routing cannot change while the idea is {idea.status}")
-    bad = [d for d in body.departments if d not in DEPARTMENTS]
+    allowed = idea_departments(session)
+    bad = [d for d in body.departments if d not in allowed]
     if bad:
         raise HTTPException(422, f"Unknown department(s): {', '.join(bad)}")
     depts = list(dict.fromkeys(body.departments))

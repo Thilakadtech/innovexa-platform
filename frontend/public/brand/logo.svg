@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 120"><rect width="780" height="120" rx="10" fill="#FFFFFF"/><g transform="translate(24 12) scale(.88)"><defs><linearGradient id="g" x1="0" y1="1" x2="1" y2="0"><stop stop-color="#FFB02E"/><stop offset="1" stop-color="#FF621A"/></linearGradient></defs>
+    <path d="M8 78 43 18Q46 12 53 12H82L62 47H46L28 78Z" fill="url(#g)"/>
+    <path d="M55 78 91 18Q95 12 102 12H132L96 78Z" fill="#FF621A"/>
+    <path d="M46 47H62L79 78H55Z" fill="#FF8A1E"/></g><text x="190" y="66" font-family="Arial, sans-serif" font-size="62" font-weight="700" letter-spacing="-2.2" fill="#0B1F3B">Innovexa</text><text x="190" y="99" font-family="Arial, sans-serif" font-size="15" letter-spacing="4.1" fill="#0B1F3B">ENTERPRISE INNOVATION PLATFORM</text></svg>

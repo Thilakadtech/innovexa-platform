@@ -134,6 +134,20 @@ def ensure_demo_tenant(session: Session) -> None:
     bind_tenant(session, DEMO_TENANT_ID)
 
 
+def ensure_platform(session: Session, demo_identity: bool) -> None:
+    """Innovexa's operator workspace (always present). In DEMO_MODE it also gets a password-less demo
+    platform admin so tenant creation can be tried from the demo picker."""
+    from .config import PLATFORM_TENANT_ID
+    if not session.get(Tenant, PLATFORM_TENANT_ID):
+        session.add(Tenant(id=PLATFORM_TENANT_ID, name="Innovexa platform", is_demo=False))
+        session.commit()
+    if demo_identity and not session.get(User, "u-platform-demo", execution_options={"skip_tenant": True}):
+        bind_tenant(session, PLATFORM_TENANT_ID)
+        session.add(User(id="u-platform-demo", name="Platform Admin (demo)", department="IT Admin",
+                         title="Innovexa operator", roles=[Role.PLT]))
+        session.commit()
+
+
 def seed(session: Session, mode: str) -> bool:
     """Returns True if sample ideas were inserted. Everything goes into the demo tenant."""
     ensure_demo_tenant(session)

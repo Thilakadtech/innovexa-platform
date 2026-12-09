@@ -17,7 +17,7 @@ from .config import AI_STALE_PENDING_MINUTES, APP_NAME, CORS_ORIGINS, DATABASE_U
 from .db import engine, get_session
 from .migrate import migrate
 from .models import Role
-from .routers import admin, auth as auth_routes, ideas, tenant_admin
+from .routers import admin, auth as auth_routes, ideas, platform, tenant_admin
 from .seed import seed
 
 log = logging.getLogger("innovexa")
@@ -43,6 +43,9 @@ async def lifespan(_app: FastAPI):
                 loaded["delivery"].seed(s)
             if "overlap" in loaded:
                 seed_demo_links(s)
+    with Session(engine) as s:
+        from .seed import ensure_platform
+        ensure_platform(s, demo_identity=DEMO_MODE)
     from .evaluation.service import sweep_stale_pending
     with Session(engine) as s:  # system session across all tenants; each event keeps its evaluation's tenant
         if n := sweep_stale_pending(s, AI_STALE_PENDING_MINUTES):
@@ -71,6 +74,7 @@ async def csrf_guard(request, call_next):
 app.include_router(auth_routes.router)
 app.include_router(admin.router)
 app.include_router(tenant_admin.router)
+app.include_router(platform.router)
 app.include_router(ideas.router)
 
 

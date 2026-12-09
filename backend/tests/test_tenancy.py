@@ -24,6 +24,8 @@ def two(demo):
         bind_tenant(s, "t-other")
         s.add(User(id="u-zed", name="Zed Test", department="Admin", roles=[Role.EMP, Role.REV, Role.ADM]))
         s.commit()
+    from tests.conftest import set_departments
+    set_departments("t-other")
     return demo
 
 
