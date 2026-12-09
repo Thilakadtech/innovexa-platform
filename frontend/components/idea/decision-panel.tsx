@@ -9,12 +9,14 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { apiFetch } from "@/lib/api"
+import { cn } from "@/lib/utils"
 import type { Action, IdeaDetail, IdeaStatus } from "@/lib/types"
 
 const ICON: Partial<Record<IdeaStatus, React.ElementType>> = {
   "Under Review": Eye, "Decision Pending": Send, Approved: CheckCircle2, Rejected: XCircle, Parked: PauseCircle,
   "Needs Revision": PenLine, Withdrawn: Undo2, Closed: Flag,
 }
+const PRIMARY: IdeaStatus[] = ["Approved", "Under Review", "Decision Pending", "Closed"]
 const HINT: Partial<Record<IdeaStatus, string>> = {
   Approved: "Explain the scope you are approving (e.g. a pilot). Recorded with the policy version.",
   Rejected: "Explain why. The contributor can submit a new, linked proposal.",
@@ -25,7 +27,7 @@ const HINT: Partial<Record<IdeaStatus, string>> = {
 }
 
 /** Human actions on the idea. Every button comes from the server, which also explains disabled ones. */
-export function DecisionPanel({ detail, onChanged }: { detail: IdeaDetail; onChanged: (d: IdeaDetail) => void }) {
+export function DecisionPanel({ detail, onChanged, bare = false }: { detail: IdeaDetail; onChanged: (d: IdeaDetail) => void; bare?: boolean }) {
   const [target, setTarget] = useState<Action | null>(null)
   const [reason, setReason] = useState("")
   const [busy, setBusy] = useState(false)
@@ -51,27 +53,11 @@ export function DecisionPanel({ detail, onChanged }: { detail: IdeaDetail; onCha
 
   if (!acts.length) return null
   const decision = detail.idea.status === "Decision Pending"
-  return (
-    <Card className="border-primary/30">
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2"><ShieldCheck className="text-primary size-5" /> {decision ? "Decision" : "Actions"}</CardTitle>
-        <CardDescription>Decisions are made by people, never by the AI score.</CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-2">
-        {acts.map((a) => {
-          const Icon = ICON[a.to] ?? Ban
-          return (
-            <div key={a.to}>
-              <Button variant={a.to === "Approved" ? "default" : "outline"} className="w-full justify-start" disabled={busy || !a.enabled}
-                onClick={() => (a.reason_required ? setTarget(a) : submit(a, ""))}>
-                <Icon /> {a.label}
-              </Button>
-              {!a.enabled && a.why && <p className="text-muted-foreground mt-1 text-xs">{a.why}</p>}
-            </div>
-          )
-        })}
-        {error && !target && <p className="text-destructive text-sm">{error}</p>}
-      </CardContent>
+  const rank = (a: Action) => (PRIMARY.includes(a.to) ? 0 : a.to === "Withdrawn" ? 2 : 1)
+  const sorted = [...acts].sort((a, b) => rank(a) - rank(b))
+  const firstPrimary = sorted.find((a) => rank(a) === 0 && a.enabled)
+  function dialog() {
+    return (
       <Dialog open={!!target} onOpenChange={(o) => !o && setTarget(null)}>
         <DialogContent>
           {target && (
@@ -93,6 +79,53 @@ export function DecisionPanel({ detail, onChanged }: { detail: IdeaDetail; onCha
           )}
         </DialogContent>
       </Dialog>
+    )
+  }
+  const buttons = sorted.map((a) => {
+    const Icon = ICON[a.to] ?? Ban
+    const variant = a === firstPrimary ? "default" : a.to === "Withdrawn" ? "ghost" : "outline"
+    return (
+      <div key={a.to}>
+        <Button variant={variant} className={cn("w-full justify-start", a.to === "Withdrawn" && "text-muted-foreground")} disabled={busy || !a.enabled}
+          onClick={() => (a.reason_required ? setTarget(a) : submit(a, ""))}>
+          <Icon /> {a.label}
+        </Button>
+        {!a.enabled && a.why && <p className="text-muted-foreground mt-1 text-xs">{a.why}</p>}
+      </div>
+    )
+  })
+  if (bare) {
+    return (
+      <div className="flex flex-col gap-1">
+        {buttons}
+        {error && !target && <p className="text-destructive text-sm">{error}</p>}
+        {dialog()}
+      </div>
+    )
+  }
+  return (
+    <Card className="border-brand/40 gap-3 py-5 shadow-sm">
+      <CardHeader className="px-5">
+        <CardTitle className="flex items-center gap-2 text-base"><ShieldCheck className="text-brand size-5" /> {decision ? "Your decision" : "Your next step"}</CardTitle>
+        <CardDescription>People decide. The AI score is advice only.</CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-2 px-5">
+        {sorted.map((a) => {
+          const Icon = ICON[a.to] ?? Ban
+          const variant = a === firstPrimary ? "default" : a.to === "Withdrawn" ? "ghost" : "outline"
+          return (
+            <div key={a.to}>
+              <Button variant={variant} className={cn("w-full justify-start", a.to === "Withdrawn" && "text-muted-foreground")} disabled={busy || !a.enabled}
+                onClick={() => (a.reason_required ? setTarget(a) : submit(a, ""))}>
+                <Icon /> {a.label}
+              </Button>
+              {!a.enabled && a.why && <p className="text-muted-foreground mt-1 text-xs">{a.why}</p>}
+            </div>
+          )
+        })}
+        {error && !target && <p className="text-destructive text-sm">{error}</p>}
+      </CardContent>
+      {dialog()}
     </Card>
   )
 }

@@ -64,7 +64,7 @@ export function RouteCard({ detail, onChanged }: { detail: IdeaDetail; onChanged
       </CardHeader>
       <CardContent className="space-y-3 text-sm">
         <div className="flex items-center gap-2">
-          <Badge className={cn(r.route === "hold" ? "bg-amber-100 text-amber-900" : r.route === "leadership" ? "bg-orange-100 text-orange-900" : "bg-success text-success")}>{r.label}</Badge>
+          <Badge className={cn(r.route === "hold" ? "bg-amber-100 text-amber-900" : r.route === "leadership" ? "bg-orange-100 text-orange-900" : "border-green-200 bg-green-50 text-green-800")}>{r.label}</Badge>
           {r.sme_required && <Badge variant="outline">SME review required</Badge>}
         </div>
         <ul className="text-muted-foreground list-disc space-y-1 pl-5 text-xs">{r.reasons.map((x) => <li key={x}>{x}</li>)}</ul>

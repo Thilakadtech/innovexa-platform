@@ -112,8 +112,18 @@ def summary(session: Session, idea: Idea, actor: Actor) -> IdeaSummary:
 
 
 def derive_title(description: str) -> str:
-    words = description.strip().rstrip(".").split()[:8]
-    t = " ".join(words)
+    """A short title from the first sentence: drop labels like "Problem:" and stop at a clause boundary."""
+    text = re.sub(r"^\s*(problem|idea|proposal|summary|title|background)\s*[:\-]\s*", "", description.strip(), flags=re.I)
+    first = re.split(r"(?<=[.!?])\s|\n", text, maxsplit=1)[0]
+    words = first.split()
+    if len(words) > 10:
+        words = words[:10]
+        # end on a natural break rather than mid-list ("collections, complaints,")
+        for n in range(len(words) - 1, 4, -1):
+            if words[n - 1].endswith((",", ";", ":")):
+                words = words[:n]
+                break
+    t = " ".join(words).rstrip(" ,;:.-")
     return (t[:1].upper() + t[1:])[:150] or "Untitled idea"
 
 

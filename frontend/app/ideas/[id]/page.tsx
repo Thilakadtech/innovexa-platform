@@ -3,7 +3,10 @@
 import Link from "next/link"
 import { useParams, useSearchParams } from "next/navigation"
 import { useCallback, useEffect, useRef, useState } from "react"
-import { ArrowLeft, Check, History, Lock, PenLine, Rocket } from "lucide-react"
+import {
+  ArrowLeft, Building2, CalendarDays, Check, ChevronDown, ChevronRight, CircleSlash, History, Hourglass, Loader2, Lock,
+  MessageSquareQuote, Paperclip, PartyPopper, PenLine, Rocket, Sparkles, TrendingUp, Users,
+} from "lucide-react"
 
 import { FileList } from "@/components/file-drop"
 import { AIReportCard, type CoachSuggestion } from "@/components/idea/ai-report"
@@ -20,14 +23,44 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { apiFetch, hasRole } from "@/lib/api"
 import { deliveryApi, type Initiative } from "@/lib/delivery"
-import { IDEA_TYPE_LABELS, MAIN_PATH, STATUS_HELP, fmtDate, ideaTypeStyle } from "@/lib/format"
+import { IDEA_TYPE_LABELS, STATUS_HELP, fmtDate, ideaTypeStyle } from "@/lib/format"
 import type { IdeaDetail, IdeaStatus } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
 const DETAIL_LABELS: Record<string, string> = {
   problem: "Problem", solution: "Proposed solution", affected_people: "Who is affected", evidence: "Evidence",
+}
+const GROWTH_LABELS: Record<string, string> = {
+  target_customer: "Who it is for", market_opportunity: "Why there is demand", revenue_model: "How it earns revenue",
+}
+
+const PHASES: { label: string; statuses: IdeaStatus[] }[] = [
+  { label: "Submitted", statuses: ["Submitted"] },
+  { label: "Review", statuses: ["Under Review", "Needs Revision"] },
+  { label: "Decision", statuses: ["Decision Pending"] },
+  { label: "Approved", statuses: ["Approved"] },
+  { label: "Delivery", statuses: ["In Implementation", "Implemented"] },
+  { label: "Impact", statuses: ["Impact Verified", "Closed"] },
+]
+const STOPPED: IdeaStatus[] = ["Rejected", "Parked", "Withdrawn"]
+
+const norm = (t?: string | null) => (t ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()
+/** Hide extra fields that only repeat the description or title (common when AI or a document filled them). */
+function distinct(details: [string, string][], description: string, title: string) {
+  const seen = [norm(description), norm(title)]
+  return details.filter(([, v]) => {
+    const n = norm(v)
+    if (!n || seen.some((x) => x && (x === n || x.startsWith(n) || n.startsWith(x)))) return false
+    seen.push(n)
+    return true
+  })
+}
+
+function initials(name: string) {
+  return name.split(/[ ,]+/).filter(Boolean).map((p) => p[0]).join("").slice(0, 2).toUpperCase()
 }
 
 export default function IdeaPage() {
@@ -37,8 +70,9 @@ export default function IdeaPage() {
   const [d, setD] = useState<IdeaDetail | null>(null)
   const [initiative, setInitiative] = useState<Initiative | null>(null)
   const [error, setError] = useState("")
-  const [showRevisions, setShowRevisions] = useState(false)
   const [coach, setCoach] = useState<CoachSuggestion | null>(null)
+  const [editing, setEditing] = useState(false)
+  const [tab, setTab] = useState("overview")
   const reviseRef = useRef<HTMLDivElement>(null)
 
   const load = useCallback(() => apiFetch<IdeaDetail>(`/api/ideas/${id}`).then(setD).catch((e) => setError(e.message)), [id])
@@ -53,150 +87,321 @@ export default function IdeaPage() {
   }, [d, load])
 
   if (error) return <Alert variant="destructive"><AlertTitle>Could not load {id}</AlertTitle><AlertDescription>{error}</AlertDescription></Alert>
-  if (!d || !user) return <p className="text-muted-foreground text-sm">Loading…</p>
+  if (!d || !user) return <PageSkeleton />
 
+  const i = d.idea
   const isStaff = hasRole(user, "REV", "SME", "DEP", "LDR")
   const lastDecision = [...d.history].reverse().find((h) => h.kind === "status_changed" && h.note)
-  const details = Object.entries(d.idea.details ?? {}).filter(([, v]) => v)
-  const accept = (s: CoachSuggestion) => {
+  const details = distinct(Object.entries(i.details ?? {}).filter(([k, v]) => v && DETAIL_LABELS[k]) as [string, string][], i.description, i.title)
+  const growth = Object.entries(i.details ?? {}).filter(([k, v]) => v && GROWTH_LABELS[k]) as [string, string][]
+  const pendingReviews = d.reviews.filter((r) => r.status !== "submitted").length
+  const startEdit = (s: CoachSuggestion | null) => {
     setCoach(s)
-    setTimeout(() => reviseRef.current?.scrollIntoView({ behavior: "smooth" }), 50)
+    setEditing(true)
+    setTab("overview")
+    setTimeout(() => reviseRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 60)
   }
 
   return (
-    <div className="space-y-6">
-      <Link href={isStaff ? "/manager" : "/employee"} className="text-muted-foreground inline-flex items-center gap-1 text-sm hover:underline">
-        <ArrowLeft className="size-4" /> Back
-      </Link>
-      {search.get("new") && d.idea.revision === 1 && (
-        <Alert className="border-green-200 bg-green-50"><AlertTitle>Thanks! {d.idea.id} was submitted.</AlertTitle>
-          <AlertDescription>See the AI&apos;s suggestions below while a reviewer picks it up.</AlertDescription></Alert>
-      )}
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <div className="text-muted-foreground flex items-center gap-2 font-mono text-xs">
-            {d.idea.id} · v{d.idea.revision}
-            {d.idea.visibility === "sensitive" && <Badge variant="outline" className="font-sans"><Lock className="size-3" /> Sensitive</Badge>}
-            {d.idea.idea_type && <Badge variant="outline" className={`font-sans ${ideaTypeStyle(d.idea.idea_type)}`}>{IDEA_TYPE_LABELS[d.idea.idea_type]}</Badge>}
-          </div>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight sm:text-[28px]">{d.idea.title}</h1>
-          <div className="text-muted-foreground text-sm">{d.idea.department} · {d.idea.submitter} · {fmtDate(d.idea.created_at)}</div>
-        </div>
-        <div className="flex flex-col items-start gap-1 sm:items-end">
-          <StatusBadge status={d.idea.status} className="px-3 py-1 text-sm" />
-          <span className="text-muted-foreground text-xs">{STATUS_HELP[d.idea.status]}</span>
-        </div>
-      </div>
-      <Stepper status={d.idea.status} />
+    <div className="mx-auto max-w-6xl space-y-5">
+      <nav aria-label="Breadcrumb" className="text-muted-foreground flex items-center gap-1.5 text-sm">
+        <Link href={d.is_submitter ? "/employee" : isStaff ? "/manager" : "/ideas"} className="hover:text-navy inline-flex items-center gap-1">
+          <ArrowLeft className="size-4" /> {d.is_submitter ? "My ideas" : isStaff ? "Review queue" : "Ideas"}
+        </Link>
+        <ChevronRight className="size-3.5" aria-hidden />
+        <span className="font-mono text-xs">{i.id}</span>
+      </nav>
 
+      {search.get("new") && i.revision === 1 && (
+        <div role="status" className="flex items-center gap-3 rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-900">
+          <PartyPopper className="size-5 shrink-0" aria-hidden />
+          <span><span className="font-semibold">Submitted.</span> The AI assessment is below while a reviewer picks it up.</span>
+        </div>
+      )}
+
+      {/* Header */}
+      <header className="bg-card rounded-2xl border p-5 shadow-xs sm:p-6">
+        <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
+          <div className="min-w-0 flex-1 space-y-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <StatusBadge status={i.status} className="px-2.5 py-0.5 text-xs font-semibold" />
+              {i.idea_type && <Badge variant="outline" className={ideaTypeStyle(i.idea_type)}>{IDEA_TYPE_LABELS[i.idea_type]}</Badge>}
+              {i.visibility === "sensitive" && <Badge variant="outline"><Lock className="size-3" /> Sensitive</Badge>}
+            </div>
+            <h1 className="text-navy text-2xl leading-tight font-semibold tracking-tight text-balance sm:text-3xl">{i.title}</h1>
+            <div className="text-muted-foreground flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm">
+              <span className="flex items-center gap-2">
+                <span className="bg-navy grid size-6 place-items-center rounded-full text-[10px] font-semibold text-white" aria-hidden>{initials(i.submitter)}</span>
+                <span className="text-foreground font-medium">{i.submitter}</span>
+              </span>
+              <span className="flex items-center gap-1.5"><Building2 className="size-4" aria-hidden />{i.department}</span>
+              <span className="flex items-center gap-1.5"><CalendarDays className="size-4" aria-hidden />{fmtDate(i.created_at)}</span>
+              {i.revision > 1 && <span className="flex items-center gap-1.5"><History className="size-4" aria-hidden />Version {i.revision}</span>}
+            </div>
+          </div>
+          <ScoreGlance detail={d} onOpen={() => setTab("ai")} />
+        </div>
+        <ProgressTracker status={i.status} />
+      </header>
+
+      {/* What needs attention now */}
       {d.is_submitter && lastDecision && (
-        <Alert className={d.idea.status === "Needs Revision" ? "border-amber-200 bg-[#FFF4DA]" : ""}>
-          <AlertTitle>Feedback from {lastDecision.actor} ({lastDecision.to_status})</AlertTitle>
-          <AlertDescription>{lastDecision.note}</AlertDescription>
-        </Alert>
+        <div className={cn("rounded-xl border px-4 py-3 text-sm", i.status === "Needs Revision" ? "border-amber-200 bg-[#FFF4DA]" : "bg-card")}>
+          <div className="flex items-center gap-2 font-semibold"><MessageSquareQuote className="size-4" aria-hidden /> {lastDecision.actor} · {lastDecision.to_status}</div>
+          <p className="mt-1">{lastDecision.note}</p>
+          {i.status === "Needs Revision" && d.can_revise && !editing && (
+            <Button size="sm" className="mt-3" onClick={() => startEdit(null)}><PenLine /> Update my idea</Button>
+          )}
+        </div>
       )}
       {initiative && (
-        <Alert><Rocket /><AlertTitle>In delivery: {initiative.title}</AlertTitle>
-          <AlertDescription>Owner {initiative.owner}. <Link className="underline" href={`/delivery/${initiative.id}`}>View progress</Link></AlertDescription></Alert>
-      )}
-      {d.idea.status === "Approved" && !initiative && (
-        <Alert className="border-amber-200 bg-[#FFF4DA]"><AlertTitle>Approved. Next: assign an owner</AlertTitle>
-          <AlertDescription>An approver does this in <Link className="underline" href="/delivery">Initiatives &amp; impact</Link>.</AlertDescription></Alert>
+        <Link href={`/delivery/${initiative.id}`} className="bg-card hover:border-brand flex items-center gap-3 rounded-xl border px-4 py-3 text-sm transition-colors">
+          <Rocket className="text-teal size-5 shrink-0" aria-hidden />
+          <span className="flex-1"><span className="font-semibold">In delivery:</span> {initiative.title} · owner {initiative.owner}</span>
+          <ChevronRight className="text-muted-foreground size-4" aria-hidden />
+        </Link>
       )}
 
-      <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
-        <div className="min-w-0 space-y-6">
-          <Card>
-            <CardHeader>
-              <CardTitle>The idea</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-4 text-sm">
-              <Field label="Description">{d.idea.description}</Field>
-              {d.idea.expected_impact && <Field label="Expected impact">{d.idea.expected_impact}</Field>}
-              {details.map(([k, v]) => <Field key={k} label={DETAIL_LABELS[k] ?? k}>{v}</Field>)}
-              {!!d.attachments?.length && (
-                <div>
-                  <div className="text-muted-foreground mb-1.5 text-xs font-medium tracking-wide uppercase">Attachments</div>
-                  <FileList files={d.attachments} />
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+        {/* Side column first on phones: what you can do comes before the detail */}
+        <aside className="order-first space-y-4 lg:order-last lg:sticky lg:top-6 lg:self-start">
+          <NextStep detail={d} onChanged={setD} onEdit={() => startEdit(null)} editing={editing} />
+          <div className="hidden space-y-4 lg:block"><RouteCard detail={d} onChanged={setD} /></div>
+          {!!d.attachments?.length && (
+            <Card className="gap-3 py-5">
+              <CardHeader className="px-5"><CardTitle className="flex items-center gap-2 text-base"><Paperclip className="size-4" /> Attachments</CardTitle></CardHeader>
+              <CardContent className="px-5"><FileList files={d.attachments} /></CardContent>
+            </Card>
+          )}
+        </aside>
+
+        <div className="min-w-0">
+          <Tabs value={tab} onValueChange={setTab} className="gap-5">
+            <TabsList className="bg-transparent h-auto w-full justify-start gap-1 overflow-x-auto rounded-none border-b p-0">
+              {[
+                ["overview", "Overview", null],
+                ["ai", "AI assessment", d.evaluation?.status === "pending" ? "…" : null],
+                ["reviews", "Reviews", pendingReviews || null],
+                ["discussion", "Discussion", d.comments.length || null],
+                ["activity", "Activity", null],
+              ].map(([v, label, n]) => (
+                <TabsTrigger key={v as string} value={v as string}
+                  className="data-[state=active]:border-brand data-[state=active]:text-navy text-muted-foreground -mb-px h-10 flex-none rounded-none border-0 border-b-2 border-transparent px-3 font-medium data-[state=active]:bg-transparent data-[state=active]:shadow-none">
+                  {label}{n != null && <span className="bg-muted text-muted-foreground ml-1.5 rounded-full px-1.5 text-[11px] tabular-nums">{n}</span>}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+
+            <TabsContent value="overview" className="space-y-5">
+              {editing && d.can_revise && (
+                <div ref={reviseRef} className="scroll-mt-6">
+                  <ReviseCard key={coach ? JSON.stringify(coach) : "plain"} detail={d} coach={coach}
+                    onCancel={() => { setEditing(false); setCoach(null) }}
+                    onDone={(x) => { setCoach(null); setEditing(false); setD(x) }} />
                 </div>
               )}
-              {d.revisions.length > 1 && (
-                <div>
-                  <Button variant="link" className="px-0" onClick={() => setShowRevisions(!showRevisions)}>
-                    <History /> {showRevisions ? "Hide" : "Show"} {d.revisions.length} revisions
-                  </Button>
-                  {showRevisions && (
-                    <div className="mt-2 space-y-3">
-                      {[...d.revisions].reverse().map((r) => (
-                        <div key={r.id} className="rounded-lg border p-3">
-                          <div className="text-muted-foreground mb-1 text-xs">Revision {r.revision} · {r.author ?? ""} · {fmtDate(r.created_at)}{r.change_note && ` · “${r.change_note}”`}</div>
-                          <div className="font-medium">{r.title}</div>
-                          <p>{r.description}</p>
-                          {r.expected_impact && <p className="text-muted-foreground mt-1">Impact: {r.expected_impact}</p>}
-                          {Object.entries(r.details ?? {}).filter(([, v]) => v).map(([k, v]) => <p key={k} className="text-muted-foreground mt-1">{DETAIL_LABELS[k] ?? k}: {v}</p>)}
-                        </div>
-                      ))}
+              <Card className="gap-0 py-0">
+                <CardContent className="space-y-5 p-5 sm:p-6">
+                  <p className="text-[15px] leading-relaxed whitespace-pre-wrap">{i.description}</p>
+                  {i.expected_impact && (
+                    <div className="flex gap-3 rounded-xl bg-[#E6F8F6] p-4">
+                      <TrendingUp className="mt-0.5 size-5 shrink-0 text-[#0B5F57]" aria-hidden />
+                      <div><div className="text-sm font-semibold text-[#0B5F57]">Expected impact</div>
+                        <p className="mt-0.5 text-sm whitespace-pre-wrap">{i.expected_impact}</p></div>
                     </div>
                   )}
-                </div>
+                  {details.length > 0 && (
+                    <dl className="grid gap-4 sm:grid-cols-2">
+                      {details.map(([k, v]) => (
+                        <div key={k} className="rounded-xl border p-4">
+                          <dt className="text-muted-foreground text-sm font-medium">{DETAIL_LABELS[k]}</dt>
+                          <dd className="mt-1 text-sm whitespace-pre-wrap">{v}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  )}
+                  {growth.length > 0 && (
+                    <div className="rounded-xl border border-dashed p-4">
+                      <div className="mb-2 text-sm font-semibold">Business case</div>
+                      <dl className="grid gap-3 sm:grid-cols-3">
+                        {growth.map(([k, v]) => <div key={k}><dt className="text-muted-foreground text-xs">{GROWTH_LABELS[k]}</dt><dd className="text-sm">{v}</dd></div>)}
+                      </dl>
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+              <div className="lg:hidden"><RouteCard detail={d} onChanged={setD} /></div>
+              <IdeaLinksCard ideaId={i.id} isReviewer={hasRole(user, "REV")} />
+            </TabsContent>
+
+            <TabsContent value="ai">
+              <AIReportCard evaluation={d.evaluation} evaluations={d.evaluations} ideaId={i.id}
+                canRerun={d.is_submitter || isStaff || hasRole(user, "ADM")} canAccept={d.can_revise} onAccept={startEdit} onChanged={load} />
+            </TabsContent>
+
+            <TabsContent value="reviews" className="space-y-5">
+              {d.reviews.length || d.decisions.length ? <ReviewsCard detail={d} onChanged={setD} /> : (
+                <Empty icon={Users} title="No reviews yet" text="A reviewer adds department and specialist reviews when triaging the idea." />
               )}
-            </CardContent>
-          </Card>
+            </TabsContent>
 
-          {d.can_revise && (
-            <div ref={reviseRef}>
-              <ReviseCard key={coach ? JSON.stringify(coach) : "plain"} detail={d} coach={coach} onDone={(x) => { setCoach(null); setD(x) }} />
-            </div>
-          )}
+            <TabsContent value="discussion">
+              <CommentsCard ideaId={i.id} comments={d.comments} onPosted={load} />
+            </TabsContent>
 
-          <AIReportCard evaluation={d.evaluation} evaluations={d.evaluations} ideaId={d.idea.id}
-            canRerun={d.is_submitter || isStaff || hasRole(user, "ADM")} canAccept={d.can_revise} onAccept={accept} onChanged={load} />
-          <ReviewsCard detail={d} onChanged={setD} />
-          <IdeaLinksCard ideaId={d.idea.id} isReviewer={hasRole(user, "REV")} />
-          <CommentsCard ideaId={d.idea.id} comments={d.comments} onPosted={load} />
-        </div>
-        <div className="space-y-6 lg:sticky lg:top-6 lg:self-start">
-          <DecisionPanel detail={d} onChanged={setD} />
-          <RouteCard detail={d} onChanged={setD} />
-          <HistoryCard history={d.history} />
+            <TabsContent value="activity" className="space-y-5">
+              <HistoryCard history={d.history} />
+              {d.revisions.length > 1 && <Versions revisions={d.revisions} />}
+            </TabsContent>
+          </Tabs>
         </div>
       </div>
     </div>
   )
 }
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return <div><div className="text-muted-foreground mb-1 text-xs font-medium uppercase">{label}</div><p className="whitespace-pre-wrap">{children}</p></div>
+function Empty({ icon: Icon, title, text }: { icon: React.ElementType; title: string; text: string }) {
+  return (
+    <div className="flex flex-col items-center gap-2 rounded-2xl border border-dashed px-6 py-12 text-center">
+      <span className="bg-muted text-muted-foreground grid size-11 place-items-center rounded-full"><Icon className="size-5" /></span>
+      <div className="font-semibold">{title}</div>
+      <p className="text-muted-foreground max-w-sm text-sm">{text}</p>
+    </div>
+  )
 }
 
-function Stepper({ status }: { status: IdeaStatus }) {
-  const off = ["Rejected", "Parked", "Withdrawn", "Needs Revision"].includes(status)
-  const idx = MAIN_PATH.indexOf(status)
+function PageSkeleton() {
   return (
-    <div className="bg-card -mx-4 overflow-x-auto border-y px-4 py-4 sm:mx-0 sm:rounded-xl sm:border sm:px-5">
-      <ol className="flex min-w-max items-center" aria-label="Progress">
-        {MAIN_PATH.map((s, n) => {
-          const done = idx >= 0 && n < idx, now = n === idx
+    <div className="mx-auto max-w-6xl space-y-5" aria-busy="true" aria-label="Loading idea">
+      <div className="bg-muted h-4 w-40 animate-pulse rounded" />
+      <div className="bg-card space-y-4 rounded-2xl border p-6">
+        <div className="bg-muted h-5 w-32 animate-pulse rounded" />
+        <div className="bg-muted h-8 w-3/4 animate-pulse rounded" />
+        <div className="bg-muted h-4 w-1/2 animate-pulse rounded" />
+      </div>
+      <div className="bg-muted h-64 animate-pulse rounded-2xl" />
+    </div>
+  )
+}
+
+/** Six phases that always fit: no sideways scrolling. Stopped ideas show why instead. */
+function ProgressTracker({ status }: { status: IdeaStatus }) {
+  const stopped = STOPPED.includes(status)
+  const idx = PHASES.findIndex((p) => p.statuses.includes(status))
+  if (stopped) {
+    return (
+      <div className="bg-muted/60 mt-5 flex items-center gap-2 rounded-xl px-4 py-3 text-sm">
+        <CircleSlash className="text-muted-foreground size-4" aria-hidden />
+        <span><span className="font-semibold">{status}.</span> {STATUS_HELP[status]}</span>
+      </div>
+    )
+  }
+  return (
+    <div className="mt-6">
+      <ol className="grid grid-cols-6 gap-1.5" aria-label="Progress">
+        {PHASES.map((p, n) => {
+          const done = n < idx, now = n === idx
           return (
-            <li key={s} className="flex items-center" aria-current={now ? "step" : undefined}>
-              <span className="flex items-center gap-2">
-                <span className={cn("grid size-6 place-items-center rounded-full text-[11px] font-semibold",
-                  done && "bg-success text-white", now && "bg-brand text-navy ring-4 ring-orange-100", !done && !now && "bg-muted text-muted-foreground")}>
-                  {done ? <Check className="size-3.5" /> : n + 1}
-                </span>
-                <span className={cn("text-xs whitespace-nowrap", now ? "font-semibold" : "text-muted-foreground")}>{s}</span>
-              </span>
-              {n < MAIN_PATH.length - 1 && <span className={cn("mx-3 h-px w-8", done ? "bg-success" : "bg-border")} aria-hidden />}
+            <li key={p.label} aria-current={now ? "step" : undefined} className="min-w-0">
+              <div className={cn("h-1.5 rounded-full", done ? "bg-success" : now ? "bg-brand" : "bg-muted")} />
+              <div className={cn("mt-2 hidden items-center gap-1 truncate text-xs sm:flex", now ? "text-navy font-semibold" : done ? "text-foreground" : "text-muted-foreground")}>
+                {done && <Check className="text-success size-3.5 shrink-0" aria-hidden />}{p.label}
+              </div>
+              <span className="sr-only">{p.label}{done ? " (done)" : now ? " (current)" : ""}</span>
             </li>
           )
         })}
-        {off && <li className="ml-4"><StatusBadge status={status} /></li>}
       </ol>
+      <p className="text-muted-foreground mt-2 text-sm sm:mt-3">
+        <span className="text-navy font-semibold sm:hidden">{PHASES[idx]?.label}: </span>{STATUS_HELP[status]}
+      </p>
     </div>
   )
 }
 
-function ReviseCard({ detail, coach, onDone }: { detail: IdeaDetail; coach: CoachSuggestion | null; onDone: (d: IdeaDetail) => void }) {
+/** The AI result in one glance; details live in the AI tab. */
+function ScoreGlance({ detail, onOpen }: { detail: IdeaDetail; onOpen: () => void }) {
+  const ev = detail.evaluation
+  const pct = ev?.weighted_score ?? 0
+  const ring = ev?.complete ? (pct >= 70 ? "#15803D" : pct >= 55 ? "#B45309" : "#DC2626") : "#94A3B8"
+  return (
+    <button type="button" onClick={onOpen}
+      className="hover:border-brand focus-visible:ring-ring group flex w-full shrink-0 cursor-pointer items-center gap-4 rounded-xl border p-3 text-left transition-colors focus-visible:ring-2 focus-visible:outline-none lg:w-64">
+      <div className="relative grid size-16 shrink-0 place-items-center">
+        <svg viewBox="0 0 36 36" className="absolute inset-0 -rotate-90" aria-hidden>
+          <circle cx="18" cy="18" r="15.5" fill="none" stroke="#E2E8F0" strokeWidth="3" />
+          {ev?.status === "done" && ev.complete && (
+            <circle cx="18" cy="18" r="15.5" fill="none" stroke={ring} strokeWidth="3" strokeLinecap="round"
+              strokeDasharray={`${(pct / 100) * 97.4} 97.4`} />
+          )}
+        </svg>
+        {ev?.status === "pending" ? <Loader2 className="text-muted-foreground size-5 animate-spin" />
+          : <span className="text-navy text-lg font-bold tabular-nums">{ev?.status === "done" && ev.complete ? Math.round(pct) : "–"}</span>}
+      </div>
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-1 text-sm font-semibold"><Sparkles className="text-brand size-4" aria-hidden /> AI score</div>
+        <div className="text-muted-foreground text-xs leading-snug">
+          {!ev ? "Not assessed yet" : ev.status === "pending" ? "Assessing…" : ev.status === "failed" ? "AI unavailable"
+            : ev.complete ? `out of 100 · ${ev.report?.confidence ?? ""} confidence` : "Incomplete: some criteria unknown"}
+        </div>
+        <div className="text-navy mt-1 text-xs font-medium group-hover:underline">See assessment</div>
+      </div>
+    </button>
+  )
+}
+
+/** The caller's next step: role-specific actions from the server, or who the idea is waiting on. */
+function NextStep({ detail, onChanged, onEdit, editing }: { detail: IdeaDetail; onChanged: (d: IdeaDetail) => void; onEdit: () => void; editing: boolean }) {
+  // Real decisions get the prominent panel; a contributor who is only waiting sees what happens next.
+  const decides = detail.actions.some((a) => a.to !== "Withdrawn" && a.enabled)
+  const enabled = detail.actions.filter((a) => a.enabled)
+  if (decides) return (
+    <div className="space-y-3">
+      <DecisionPanel detail={detail} onChanged={onChanged} />
+      {detail.can_revise && !editing && <Button variant="outline" className="w-full" onClick={onEdit}><PenLine /> Edit idea</Button>}
+    </div>
+  )
+  return (
+    <Card className="gap-3 py-5">
+      <CardHeader className="px-5"><CardTitle className="flex items-center gap-2 text-base"><Hourglass className="text-brand size-4" /> What happens next</CardTitle></CardHeader>
+      <CardContent className="space-y-4 px-5">
+        <p className="text-muted-foreground text-sm">{STATUS_HELP[detail.idea.status]}.</p>
+        {(detail.can_revise || enabled.length > 0) && (
+          <div className="space-y-1 border-t pt-3">
+            {detail.can_revise && !editing && <Button variant="ghost" className="w-full justify-start" onClick={onEdit}><PenLine /> Edit idea</Button>}
+            {enabled.length > 0 && <DecisionPanel detail={{ ...detail, actions: enabled }} onChanged={onChanged} bare />}
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  )
+}
+
+function Versions({ revisions }: { revisions: IdeaDetail["revisions"] }) {
+  return (
+    <Card className="gap-3">
+      <CardHeader><CardTitle className="text-base">Versions</CardTitle><CardDescription>Every version is kept. The newest is first.</CardDescription></CardHeader>
+      <CardContent className="space-y-3">
+        {[...revisions].reverse().map((r) => (
+          <details key={r.id} className="group rounded-xl border">
+            <summary className="flex cursor-pointer items-center justify-between gap-3 px-4 py-3 text-sm">
+              <span><span className="font-semibold">Version {r.revision}</span>
+                <span className="text-muted-foreground"> · {r.author ?? ""} · {fmtDate(r.created_at)}{r.change_note ? ` · ${r.change_note}` : ""}</span></span>
+              <ChevronDown className="text-muted-foreground size-4 shrink-0 transition-transform group-open:rotate-180" aria-hidden />
+            </summary>
+            <div className="space-y-2 border-t px-4 py-3 text-sm">
+              <div className="font-medium">{r.title}</div>
+              <p className="whitespace-pre-wrap">{r.description}</p>
+              {r.expected_impact && <p className="text-muted-foreground">Impact: {r.expected_impact}</p>}
+            </div>
+          </details>
+        ))}
+      </CardContent>
+    </Card>
+  )
+}
+
+function ReviseCard({ detail, coach, onDone, onCancel }: { detail: IdeaDetail; coach: CoachSuggestion | null; onDone: (d: IdeaDetail) => void; onCancel: () => void }) {
   const i = detail.idea
   const [value, setValue] = useState<IdeaFields>({
     title: coach?.title ?? i.title, department: i.department, description: i.description,
@@ -226,7 +431,7 @@ function ReviseCard({ detail, coach, onDone }: { detail: IdeaDetail; coach: Coac
   }
 
   return (
-    <Card className={resubmit || coach ? "border-amber-300" : ""}>
+    <Card className={cn("border-brand/40 ring-brand/10 ring-4", (resubmit || coach) && "border-amber-300")}>
       <CardHeader>
         <CardTitle className="flex items-center gap-2"><PenLine className="size-5" /> {resubmit ? "Revise and resubmit" : coach ? "Accept AI suggestions" : "Edit before review"}</CardTitle>
         <CardDescription>Saves as version {i.revision + 1}. The AI re-assesses it.</CardDescription>
@@ -244,6 +449,7 @@ function ReviseCard({ detail, coach, onDone }: { detail: IdeaDetail; coach: Coac
       </CardContent>
       <CardFooter className="justify-end gap-3">
         {error && <span className="text-destructive text-sm">{error}</span>}
+        <Button variant="ghost" onClick={onCancel}>Cancel</Button>
         <Button onClick={save} disabled={!ideaValid(value) || busy}>{busy ? "Saving…" : resubmit ? "Resubmit" : "Save new revision"}</Button>
       </CardFooter>
     </Card>
