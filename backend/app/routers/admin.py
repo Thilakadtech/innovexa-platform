@@ -58,7 +58,8 @@ def me(user: Actor = Depends(current_user), session: Session = Depends(get_sessi
             "is_manager": bool(session.exec(select(User.id).where(User.manager_id == user.id, User.is_active == True)  # noqa: E712
                                             ).first()),
             "is_panel": any(_prog.is_panel(p, user.id) for p in _prog.programmes(session)),
-            "programmes_open": [{"key": p.key, "name": p.name} for p in _prog.open_programmes(session)]}
+            "programmes_open": [{"key": p.key, "name": p.name} for p in _prog.open_programmes(session)],
+            "programmes_enabled": _prog.enabled()}
 
 
 @router.get("/meta")

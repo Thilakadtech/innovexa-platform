@@ -16,7 +16,8 @@ export const can = {
   review: (u: SessionUser) => hasRole(u, "REV", "SME", "DEP", "LDR") || (!!u.is_manager && worksWithIdeas(u)),
   duplicates: (u: SessionUser) => hasRole(u, "REV"),
   // Innovation programme panel (named members in the programme's configuration); leadership can watch the queue.
-  panel: (u: SessionUser) => !!u.is_panel || hasRole(u, "LDR"),
+  panel: (u: SessionUser) => !!u.programmes_enabled && !!u.is_panel,
+  programmes: (u: SessionUser) => !!u.programmes_enabled && hasRole(u, "ADM"),
   // Every employee can own a project once their idea is approved, so everyone with ideas sees Initiatives.
   delivery: worksWithIdeas,
   admin: (u: SessionUser) => hasRole(u, "ADM"),

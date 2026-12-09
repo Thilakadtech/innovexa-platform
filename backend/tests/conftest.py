@@ -8,6 +8,7 @@ os.environ.setdefault("TEST_DATABASE_URL", "sqlite:///./test_idealoop.db")
 os.environ["DATABASE_URL"] = os.environ["TEST_DATABASE_URL"]  # never the dev database
 os.environ["SEED_MODE"] = "fresh"
 os.environ["LLM_PROVIDER"] = "offline"
+os.environ.setdefault("INNOVATION_PROGRAMMES", "true")  # the switched-off programme layer keeps its tests
 os.environ.setdefault("TRACKING_TODAY", "2027-01-15")
 os.environ.setdefault("SECRET_KEY", "test-secret-key-not-for-production")
 import tempfile  # noqa: E402

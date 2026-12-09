@@ -171,8 +171,15 @@ def get_version(session: Session, key: str, version: int) -> Optional[Innovation
                                                           InnovationProgramme.version == version)).first()
 
 
+def enabled() -> bool:
+    from . import config
+    return config.PROGRAMMES_ENABLED
+
+
 def programmes(session: Session) -> list[InnovationProgramme]:
-    """The newest version of every programme of this company."""
+    """The newest version of every programme of this company (none while the programme layer is switched off)."""
+    if not enabled():
+        return []
     out: dict[str, InnovationProgramme] = {}
     for r in all_rows(session):
         out[r.key] = r
@@ -204,7 +211,7 @@ def open_programmes(session: Session) -> list[InnovationProgramme]:
 
 def for_idea(session: Session, idea: Idea) -> Optional[InnovationProgramme]:
     """The programme version the idea was submitted under."""
-    if not idea.programme_key:
+    if not idea.programme_key or not enabled():
         return None
     return get_version(session, idea.programme_key, idea.programme_version or 1) or latest(session, idea.programme_key)
 

@@ -67,6 +67,9 @@ STAGE_LABELS = {s["stage"]: s["label"] for s in MATURITY_STAGES}
 SUBMITTABLE_STAGES = [s["stage"] for s in MATURITY_STAGES if s["bring"]]
 PATHWAYS = {"new_idea": "New idea journey", "fast_track": "Existing POC / completed innovation (fast track)"}
 FAST_TRACK_FROM_STAGE = 4
+# Innovation programmes (league-style layer: programme rubric, panel, rewards, vouchers). Product decision 10 Dec 2026:
+# Innovexa stays value-first on its original core; this layer is OFF unless INNOVATION_PROGRAMMES=true.
+PROGRAMMES_ENABLED = os.getenv("INNOVATION_PROGRAMMES", "false").lower() == "true"
 # Extra free-text fields of a stage-aware submission (stored in Idea.details and snapshotted per revision).
 INNOVATION_TEXT_FIELDS = (
     "completed_work", "remaining_work", "technologies", "effort_invested", "results", "limitations",
@@ -86,7 +89,7 @@ USER_DEPARTMENTS = DEPARTMENTS + ["Leadership", "IT Admin"]
 
 # PRD v2.0 section 5, "POC rubric v1": six criteria rated 1-5 (5 = most favourable) or Unknown.
 RUBRIC_VERSION = "rubric-v1"
-PROMPT_VERSION = "prompt-v6"  # v6: maturity-stage guidance, programme criteria guidance
+PROMPT_VERSION = "prompt-v7"  # v6: maturity-stage + programme criteria guidance; v7: value_assessment (value to the company)
 CRITERIA = [
     {"key": "impact", "label": "Impact", "weight": 25,
      "anchors": ["Limited benefit", "Meaningful local benefit", "Substantial recurring or strategic benefit"]},

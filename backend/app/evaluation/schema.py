@@ -170,6 +170,36 @@ class StrategicAlignment(BaseModel):
     basis: str = Field(default="", description="Set by the backend: what the company priorities are based on")
 
 
+ValueType = Literal["time_saved", "cost_saved", "quality", "customer_value", "new_revenue", "risk_reduction",
+                    "employee_experience", "reuse", "other"]
+VALUE_TYPE_LABELS = {"time_saved": "Time saved", "cost_saved": "Cost saved", "quality": "Quality and fewer defects",
+                     "customer_value": "Customer value", "new_revenue": "New revenue or scope",
+                     "risk_reduction": "Lower risk", "employee_experience": "Employee experience",
+                     "reuse": "Reusable across teams or customers", "other": "Other value"}
+
+
+class ValueItem(BaseModel):
+    type: ValueType
+    description: str = Field(description="The value in plain words, e.g. 'about 12 squad-lead hours a week'")
+    basis: Literal["employee_claim", "employee_measured", "ai_estimate"] = Field(
+        description="employee_claim (stated), employee_measured (results the employee reports measuring) or "
+                    "ai_estimate (your reading). Never verified: only the company verifies value.")
+    who_benefits: str = ""
+    references: List[str] = Field(default_factory=list)
+
+
+class ValueAssessment(BaseModel):
+    """THE core question: what value does this idea bring to the company? Potential vs realised is kept apart,
+    and nothing here is verified (verification happens in delivery, by people)."""
+    summary: str = Field(description="One or two sentences: the value this brings to the company")
+    items: List[ValueItem] = Field(default_factory=list)
+    scale: Literal["individual", "team", "department", "company", "customers", "unknown"] = "unknown"
+    realisation: Literal["potential", "partly_realised", "realised_claimed"] = Field(
+        default="potential", description="potential (not built), partly_realised (POC/pilot), realised_claimed (in use, as claimed)")
+    evidence_needed: List[str] = Field(default_factory=list, description="What would show the value is real")
+    confidence: Confidence = "low"
+
+
 class AIReport(BaseModel):
     idea_type: Optional[IdeaTypeKey] = Field(
         default=None, description="The idea type: the contributor's choice if given, else your reading")
@@ -194,6 +224,7 @@ class AIReport(BaseModel):
     idea_understanding: Optional[IdeaUnderstanding] = None
     strategic_alignment: Optional[StrategicAlignment] = None
     problem_validation: Optional[ProblemValidationView] = None
+    value_assessment: Optional[ValueAssessment] = None
 
 
 class AssessmentV5(AIReport):

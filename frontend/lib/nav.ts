@@ -36,7 +36,7 @@ export const NAV: NavGroup[] = [
       { href: "/settings?tab=people", label: "People & roles", icon: Users, show: can.admin },
       { href: "/settings?tab=company", label: "Company profile", icon: Building2, show: can.admin },
       { href: "/settings?tab=policy", label: "Approval policy", icon: Scale, show: can.admin },
-      { href: "/settings?tab=programme", label: "Innovation programme", icon: Trophy, show: can.admin, hint: "Categories, rubric, rules, rewards, panel" },
+      { href: "/settings?tab=programme", label: "Innovation programme", icon: Trophy, show: can.programmes, hint: "Categories, rubric, rules, rewards, panel" },
       { href: "/settings?tab=ai", label: "AI model", icon: Sparkles, show: can.admin },
       { href: "/settings?tab=audit", label: "Audit log", icon: History, show: can.admin },
     ],

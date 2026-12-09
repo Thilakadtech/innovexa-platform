@@ -39,6 +39,7 @@ export interface Programme {
   config: ProgrammeConfig; note: string | null; created_by: string; created_at: string; rubric_version: string
 }
 export interface ProgrammeList {
+  enabled?: boolean
   programmes: Programme[]; stages: Stage[]; pathways: Record<string, string>; outcomes: Record<string, string>
   templates: { key: string; name: string; source: string }[]
 }
@@ -88,3 +89,18 @@ export const inrOrUndisclosed = (n: number | null | undefined) =>
 /** A calendar date (YYYY-MM-DD) without a time of day, e.g. "18 Dec 2026". */
 export const fmtDay = (s?: string | null) =>
   s ? new Date(`${s.slice(0, 10)}T00:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : ""
+
+/** Value to the company: expected (claim + AI reading), measured and verified, never added together. */
+export interface ValueView {
+  summary: string | null
+  items: { type: string; label: string; description: string; basis: "employee_claim" | "employee_measured" | "ai_estimate"; who_benefits?: string }[]
+  scale: string | null; realisation: string | null; realisation_label: string | null
+  evidence_needed: string[]; confidence: string | null; assessed: boolean
+  stage: number | null; stage_label: string | null
+  claimed: { label: string; text: string }[]
+  measured: { metric: string; unit: string; baseline: number | null; target: number | null; value: number; period: string; on: string; reported_by?: string }[]
+  verified: { metric: string; unit: string; baseline: number | null; target: number | null; value: number; period: string; on: string; verified_by?: string }[]
+}
+export const BASIS_LABELS: Record<string, string> = {
+  employee_claim: "Employee claim", employee_measured: "Measured by the employee", ai_estimate: "AI reading",
+}

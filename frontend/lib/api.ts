@@ -17,6 +17,8 @@ export type SessionUser = Pick<User, "id" | "name" | "department" | "roles" | "t
   is_panel?: boolean
   /** innovation programmes open for submissions in this company */
   programmes_open?: { key: string; name: string }[]
+  /** the optional programme layer (panel, rewards) is switched on for this server */
+  programmes_enabled?: boolean
 }
 
 const KEY = "idealoop.user.v2"

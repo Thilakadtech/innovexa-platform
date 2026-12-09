@@ -21,7 +21,7 @@ import re
 
 from ..company import DEFAULT_PROFILE, source
 from ..config import GROWTH_TYPES, IDEA_TYPE_KEYS, INNOVATION_TEXT_FIELDS
-from .schema import (PLAUSIBLE_NOT_ESTABLISHED, AIReport, Alternative, BusinessCase, Claim, CriterionRating,
+from .schema import (VALUE_TYPE_LABELS, ValueAssessment, ValueItem, PLAUSIBLE_NOT_ESTABLISHED, AIReport, Alternative, BusinessCase, Claim, CriterionRating,
                      DepartmentSuggestion, IdeaUnderstanding, Improvements, PriorityAlignment, PriorityFit,
                      ProblemValidationView, Risk, StrategicAlignment, ValidatorSuggestion)
 
@@ -586,6 +586,8 @@ def evaluate_offline(idea: dict) -> AIReport:
                                "Consider a limited pilot and validate the claimed impact against a baseline."
                                if quantified else "Ask for a measurable outcome, then consider a small trial."),
         clarity=clarity,
+        value_assessment=_value(idea, field_text, ref, permitted, idea_type, growth, quantified, multi_team, vague,
+                                department),
     )
 
 
@@ -736,3 +738,60 @@ def _programme_criteria(idea, profile, field_text, ref, vague, multi_team, clari
                                    references=[ref("description")] + ([ref("problem")] if idea.get("problem") else []),
                                    missing_evidence=[] if cl >= 4 else ["A one-line problem statement and a one-line solution"]))
     return out
+
+
+VALUE_RULES = [  # (value type, words in the employee's own text)
+    ("time_saved", ["hour", "hours", "minutes", "manual", "faster", "time", "repetitive", "copying", "re-key", "rekey"]),
+    ("cost_saved", ["cost", "spend", "overspend", "licence", "license", "cloud bill", "savings", "cheaper", "inr", "₹"]),
+    ("quality", ["defect", "bug", "error", "errors", "quality", "reliab", "incident", "rework", "accuracy"]),
+    ("customer_value", ["customer", "client", "end user", "nps", "csat", "satisfaction"]),
+    ("new_revenue", ["revenue", "billing", "billable", "new scope", "upsell", "pricing", "subscription", "sell"]),
+    ("risk_reduction", ["risk", "compliance", "audit", "security", "privacy", "outage"]),
+    ("employee_experience", ["wellbeing", "morale", "burnout", "employee experience", "stress", "retention"]),
+    ("reuse", ["reusable", "reuse", "template", "library", "across teams", "all teams", "other teams", "any project"]),
+]
+
+
+def _value(idea, field_text, ref, permitted, idea_type, growth, quantified, multi_team, vague, department):
+    """What value the idea brings to the company, from the employee's own words. Conservative: every item is an
+    employee claim or a labelled estimate; nothing is verified, nothing is converted into money."""
+    stage = idea.get("maturity_stage") if isinstance(idea.get("maturity_stage"), int) else None
+    measured = bool(idea.get("measured_results") or idea.get("test_results") or idea.get("results"))
+    types = [t for t, words in VALUE_RULES if _has(field_text, words)]
+    if growth and idea_type in ("new_product", "new_revenue") and "new_revenue" not in types:
+        types.append("new_revenue")
+    if growth and idea_type in ("client_improvement", "product_improvement") and "customer_value" not in types:
+        types.append("customer_value")
+    refs = [r for r in (ref("expected_impact"), ref("description")) if not permitted or r in permitted][:1]
+    claim = (idea.get("expected_impact") or "").strip()
+    items = []
+    for t in types[:4]:
+        basis = "employee_measured" if measured and stage and stage >= 5 else ("employee_claim" if claim else "ai_estimate")
+        desc = (claim if claim and t == types[0] else
+                f"{VALUE_TYPE_LABELS[t]} suggested by the description (not quantified)")
+        items.append(ValueItem(type=t, description=desc[:300], basis=basis, references=refs,
+                               who_benefits=department if t in ("time_saved", "quality", "employee_experience") else
+                               ("customers" if t in ("customer_value", "new_revenue") else "the company")))
+    scale = ("customers" if growth or "customer_value" in types else "company" if multi_team and "reuse" in types
+             else "team" if multi_team or quantified else "unknown" if vague else "team")
+    realisation = ("realised_claimed" if stage and stage >= 6 else "partly_realised" if stage and stage >= 4
+                   else "potential")
+    if vague or not items:
+        summary = "The value to the company is not clear yet: the submission does not say what would improve or for whom."
+    else:
+        lead = VALUE_TYPE_LABELS[items[0].type].lower()
+        summary = (f"Mainly {lead}" + (f", plus {', '.join(VALUE_TYPE_LABELS[i.type].lower() for i in items[1:3])}"
+                                        if len(items) > 1 else "")
+                   + f" for {'customers' if scale == 'customers' else 'the ' + scale if scale != 'unknown' else 'the company'}"
+                   + {"potential": "; this is potential value until it is built and measured.",
+                      "partly_realised": "; a POC or pilot exists (employee claim), so part of the value can be shown now.",
+                      "realised_claimed": "; the employee says it is in use, so the value can be measured against a baseline."}[realisation])
+    needed = ["A baseline: how it is done today and how long or how much it costs"]
+    if realisation != "potential":
+        needed.append("Before and after measurements from the people using it")
+    if "customer_value" in types or "new_revenue" in types:
+        needed.append("Confirmation from the customer or account owner")
+    if "cost_saved" in types:
+        needed.append("Cost figures checked by Finance")
+    return ValueAssessment(summary=summary, items=items, scale=scale, realisation=realisation,
+                           evidence_needed=needed, confidence="medium" if quantified and not vague else "low")

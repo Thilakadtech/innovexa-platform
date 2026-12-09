@@ -39,6 +39,7 @@ export function ProgrammeSettings() {
   const load = () => apiFetch<ProgrammeList>("/api/programmes").then(setList).catch((e) => setError(e.message))
   useEffect(() => { load(); apiFetch<User[]>("/api/users").then(setPeople).catch(() => {}) }, [])
   if (!list) return <p className="text-muted-foreground text-sm">{error || "Loading…"}</p>
+  if (list.enabled === false) return <p className="text-muted-foreground text-sm">Innovation programmes are switched off for this workspace.</p>
   const p = list.programmes[0]
   return p ? <Editor key={`${p.key}-${p.version}`} programme={p} people={people} onSaved={load} />
     : <Start list={list} people={people} onCreated={load} />

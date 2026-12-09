@@ -1,5 +1,20 @@
 # Innovation-to-Impact (P0)
 
+> **Direction change (product owner, 10 Dec 2026): value first, not a league.** The Innovation League rulebook is
+> inspiration only. Innovexa keeps its original core (submit, AI assessment, reviewer and manager decision,
+> delivery and impact), centred on **what value the idea brings to the company**. What stays from the rulebook:
+> maturity stages 1-7, the fast track for work that is already built, team contributors and stage-aware AI.
+>
+> - Every AI assessment now has a `value_assessment` (prompt-v7): value types (revenue, cost, time, risk,
+>   customer, quality, ...), who benefits, scale, realisation and the evidence that would prove it. The idea page
+>   shows **Value to the company** in three separate columns: Expected (claims and AI reading, potential),
+>   Measured (delivery results, unverified) and Verified (checked by an authorised person). Values are never summed.
+> - The league layer (programmes, panel, panel decisions, rewards, vouchers) is **switched off by default**. Its
+>   code and tables stay (no destructive migration); set `INNOVATION_PROGRAMMES=true` on the API to turn it back on.
+>   When off, its API answers 404 and its screens and menu items are hidden.
+>
+> The rest of this document describes the P0 build as first delivered.
+
 Innovexa now accepts an innovation at any maturity stage, and a company can run an **innovation programme**
 (the first one is AdTech's Innovation League) with its own categories, rubric, validity threshold, fair-play
 rules, rewards, review panel and decision SLA. The architecture is unchanged: same Next.js app, same FastAPI

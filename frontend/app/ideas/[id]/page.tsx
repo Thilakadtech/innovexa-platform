@@ -13,6 +13,7 @@ import { AIReportCard, type CoachSuggestion } from "@/components/idea/ai-report"
 import { canValidateProblem } from "@/components/idea/assessment-sections"
 import { DecisionPanel } from "@/components/idea/decision-panel"
 import { MaturityCard, ProgrammeCard } from "@/components/idea/innovation-card"
+import { ValueCard } from "@/components/idea/value-card"
 import { CommentsCard, HistoryCard } from "@/components/idea/discussion"
 import { IdeaForm, ideaPayload, ideaValid, type IdeaFields } from "@/components/idea/idea-form"
 import { ReviewsCard, RouteCard } from "@/components/idea/review-panel"
@@ -243,6 +244,7 @@ export default function IdeaPage() {
                   )}
                 </CardContent>
               </Card>
+              <ValueCard value={d.value} pending={d.evaluation?.status === "pending"} />
               {d.innovation && (d.innovation.maturity_stage || d.innovation.programme || d.innovation.contributors.length > 1) && <MaturityCard detail={d} onChanged={load} />}
               {!!d.attachments?.length && (
                 <Card className="gap-3 py-5">

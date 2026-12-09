@@ -253,8 +253,10 @@ def detail(idea_id: str, user: Actor = Depends(current_user), session: Session =
     route = compute_route(session, idea)
     rows = assignments(session, idea_id)
     from .programme import innovation_view
+    from ..value import value_view
     return {
         "innovation": innovation_view(session, idea, user, evals[-1] if evals else None),
+        "value": value_view(session, idea, evals[-1] if evals else None),
         "idea": idea,
         "evaluation": evals[-1] if evals else None,
         "evaluations": list(reversed(evals)),

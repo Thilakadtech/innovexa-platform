@@ -25,6 +25,11 @@ from ..schemas import (ContributorIn, EligibilityIn, FulfilIn, PanelDecisionIn, 
 router = APIRouter(prefix="/api")
 
 
+def _on() -> None:
+    if not prog.enabled():
+        raise HTTPException(404, "Innovation programmes are switched off")
+
+
 def _public(p) -> dict:
     return {"key": p.key, "version": p.version, "name": p.name, "status": p.status, "open": prog.is_open(p),
             "config": p.config, "note": p.note, "created_by": p.created_by, "created_at": p.created_at,
@@ -36,15 +41,16 @@ def _public(p) -> dict:
 @router.get("/programmes")
 def list_programmes(user: Actor = Depends(current_user), session: Session = Depends(get_session)):
     """This company's programmes (newest versions), the stages and pathways, and the templates an admin can start from."""
-    return {"programmes": [_public(p) for p in prog.programmes(session)],
+    return {"enabled": prog.enabled(), "programmes": [_public(p) for p in prog.programmes(session)],
             "stages": MATURITY_STAGES, "pathways": PATHWAYS,
             "outcomes": {k: v["label"] for k, v in prog.OUTCOMES.items()},
             "templates": [{"key": k, "name": t["name"], "source": t["source"]} for k, t in prog.TEMPLATES.items()]
-            if user.has(Role.ADM) else []}
+            if user.has(Role.ADM) and prog.enabled() else []}
 
 
 @router.get("/programmes/{key}/versions")
 def programme_versions(key: str, user: Actor = Depends(current_user), session: Session = Depends(get_session)):
+    _on()
     rows = prog.all_rows(session, key)
     if not rows:
         raise HTTPException(404, "Programme not found")
@@ -53,6 +59,7 @@ def programme_versions(key: str, user: Actor = Depends(current_user), session: S
 
 @router.get("/programmes/templates/{name}")
 def template(name: str, user: Actor = Depends(current_user)):
+    _on()
     require(user, Role.ADM, action="configure programmes")
     t = prog.TEMPLATES.get(name)
     if not t:
@@ -62,6 +69,7 @@ def template(name: str, user: Actor = Depends(current_user)):
 
 @router.post("/programmes", status_code=201)
 def create_programme(body: ProgrammeIn, user: Actor = Depends(current_user), session: Session = Depends(get_session)):
+    _on()
     require(user, Role.ADM, action="configure programmes")
     try:
         p = prog.save(session, body.config, user.name, status=body.status, note=body.note)
@@ -79,6 +87,7 @@ def create_from_template(body: ProgrammeFromTemplate, user: Actor = Depends(curr
                          session: Session = Depends(get_session)):
     """Start this company's programme from a template, e.g. the AdTech Innovation League rulebook. The copy is the
     company's own data from then on; undisclosed reward amounts stay empty and the SLA stays unconfirmed."""
+    _on()
     require(user, Role.ADM, action="configure programmes")
     t = prog.TEMPLATES.get(body.template)
     if not t:
@@ -102,6 +111,7 @@ def create_from_template(body: ProgrammeFromTemplate, user: Actor = Depends(curr
 def update_programme(key: str, body: ProgrammeIn, user: Actor = Depends(current_user),
                      session: Session = Depends(get_session)):
     """Every save is a new version. Ideas, decisions and rewards keep the version they were made under."""
+    _on()
     require(user, Role.ADM, action="configure programmes")
     prev = prog.latest(session, key)
     if not prev:
@@ -170,6 +180,7 @@ def _idea(session: Session, idea_id: str, user: Actor) -> Idea:
 @router.get("/programme/queue")
 def panel_queue(user: Actor = Depends(current_user), session: Session = Depends(get_session)):
     """Programme submissions for the panel: SLA, AI suggestion, programme status, eligibility flags."""
+    _on()
     mine = [p for p in prog.programmes(session) if prog.is_panel(p, user.id)]
     if not mine and not user.has(Role.LDR, Role.ADM):
         raise HTTPException(403, "The panel queue is for programme panel members")
@@ -249,6 +260,7 @@ def record_eligibility(idea_id: str, body: EligibilityIn, user: Actor = Depends(
                        session: Session = Depends(get_session)):
     """Backlog check (new ideas only), duplicate check (first in wins) and customer approval, recorded by a panel member.
     Nothing is merged automatically; a duplicate is referred to the earliest submission."""
+    _on()
     idea = _idea(session, idea_id, user)
     p = panel_or_403(session, idea, user, "record eligibility checks")
     elig = dict(idea.eligibility or {})
@@ -310,6 +322,7 @@ def panel_decision(idea_id: str, body: PanelDecisionIn, user: Actor = Depends(cu
     """A panel decision. The panel's own ratings give the score (computed here); 'Valid' needs a complete rating
     set at or above the programme threshold plus the backlog and duplicate checks. The AI score is recorded for
     reference only."""
+    _on()
     idea = _idea(session, idea_id, user)
     p = panel_or_403(session, idea, user, "panel decisions")
     if body.outcome not in prog.OUTCOMES:
@@ -363,6 +376,7 @@ def decide_reward(idea_id: str, body: RewardIn, user: Actor = Depends(current_us
     """A panel member approves (or declines) one reward milestone. Rewards stack by stage; each milestone is
     awarded at most once per innovation. Amounts come only from the programme configuration (undisclosed = empty).
     The equal team split, the panel-member exclusion and the monthly limits are applied here."""
+    _on()
     idea = _idea(session, idea_id, user)
     p = panel_or_403(session, idea, user, "reward decisions")
     rule = prog.reward_rule(p, body.milestone)
@@ -411,6 +425,7 @@ def decide_reward(idea_id: str, body: RewardIn, user: Actor = Depends(current_us
 def fulfil_reward(reward_id: int, body: FulfilIn, user: Actor = Depends(current_user),
                   session: Session = Depends(get_session)):
     """Record the voucher or payment reference once the reward has been handed over."""
+    _on()
     r = session.get(InnovationReward, reward_id)
     if not r:
         raise HTTPException(404, "Reward not found")

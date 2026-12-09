@@ -346,6 +346,7 @@ export interface Action {
 
 export interface IdeaDetail {
   innovation?: import("./innovation").InnovationView
+  value?: import("./innovation").ValueView
   idea: Idea
   evaluation: Evaluation | null
   evaluations: Evaluation[]

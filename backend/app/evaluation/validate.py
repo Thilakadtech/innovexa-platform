@@ -138,6 +138,10 @@ def validate_report(report: AIReport, ctx: AssessmentContext, live: bool) -> tup
     if pv:
         for cl in pv.evidence:
             cl.references = keep(cl.references)
+    va = report.value_assessment
+    if va:
+        for it in va.items:
+            it.references = keep(it.references)
     if dropped:
         issues.append(_issue("warning", "unresolved_reference",
                              f"Removed references that are not sources of this assessment: {', '.join(sorted(dropped))}"))
@@ -161,7 +165,7 @@ def validate_report(report: AIReport, ctx: AssessmentContext, live: bool) -> tup
         c.rationale = plain("", c.rationale)
         c.missing_evidence = [plain("", x) for x in c.missing_evidence]
         c.assumptions = [plain("", x) for x in c.assumptions]
-    for obj in (report.idea_understanding, report.improvements, report.business_case):
+    for obj in (report.idea_understanding, report.improvements, report.business_case, report.value_assessment):
         if obj is not None:
             _walk_strings(obj, plain)
     if sa:
@@ -229,6 +233,8 @@ def validate_report(report: AIReport, ctx: AssessmentContext, live: bool) -> tup
         figures("", c.rationale)
     if report.business_case:
         _walk_strings(report.business_case, figures)
+    if report.value_assessment:
+        _walk_strings(report.value_assessment, figures)
     if pv:
         figures("", pv.current_impact)
         figures("", pv.frequency)
