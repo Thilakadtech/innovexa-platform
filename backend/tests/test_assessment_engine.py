@@ -637,7 +637,7 @@ def test_N_weekly_life_planner_is_understood_from_the_pdf_and_isolated(live, tec
     doc_ev = [v for v in d["evidence_by_eval"][str(ev["id"])].values() if v["kind"] == "document"]
     assert doc_ev and doc_ev[0]["label"] == "Attached document: weekly_life_planner_guide.pdf"
     man = ev["input_manifest"]
-    assert man["tenant_id"] == "t-techwave-test" and man["revision"] == 1 and man["prompt_version"] == "prompt-v5"
+    assert man["tenant_id"] == "t-techwave-test" and man["revision"] == 1 and man["prompt_version"] == "prompt-v6"
     assert any(s["kind"] == "idea_document" and s["sha256"] for s in man["sources"])
     assert ev["generation_settings"]["temperature"] == 0.0 and ev["input_hash"]
     assert ev["complete"] and ev["weighted_score"] is not None  # backend score from six valid ratings

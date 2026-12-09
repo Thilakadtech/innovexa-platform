@@ -86,7 +86,7 @@ USER_DEPARTMENTS = DEPARTMENTS + ["Leadership", "IT Admin"]
 
 # PRD v2.0 section 5, "POC rubric v1": six criteria rated 1-5 (5 = most favourable) or Unknown.
 RUBRIC_VERSION = "rubric-v1"
-PROMPT_VERSION = "prompt-v5"
+PROMPT_VERSION = "prompt-v6"  # v6: maturity-stage guidance, programme criteria guidance
 CRITERIA = [
     {"key": "impact", "label": "Impact", "weight": 25,
      "anchors": ["Limited benefit", "Meaningful local benefit", "Substantial recurring or strategic benefit"]},
