@@ -135,6 +135,13 @@ IDEA_FIELD_LABELS = {
     "title": "Title", "description": "Description", "expected_impact": "Expected impact", "problem": "Problem",
     "solution": "Solution", "affected_people": "Who is affected", "evidence": "Evidence",
     "target_customer": "Target customer", "market_opportunity": "Market opportunity", "revenue_model": "Revenue model",
+    "completed_work": "Work already completed", "remaining_work": "What remains", "technologies": "Technologies used",
+    "effort_invested": "Effort invested", "results": "Results or observations", "limitations": "Known limitations",
+    "risks_dependencies": "Risks and dependencies", "security_notes": "Security and customer-data notes",
+    "poc_description": "POC / solution description", "technical_approach": "Technical approach",
+    "what_works": "What works today", "tested": "What has been tested", "test_results": "Test results",
+    "deployment_status": "Deployment status", "adoption": "Existing users or adoption",
+    "measured_results": "Measured results", "demo_link": "Demo link", "repo_link": "Repository link",
 }
 
 

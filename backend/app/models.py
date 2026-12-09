@@ -124,6 +124,15 @@ class Idea(SQLModel, table=True):
     routing_confirmed_at: Optional[datetime] = None
     created_at: datetime = Field(default_factory=utcnow)
     updated_at: datetime = Field(default_factory=utcnow)
+    # Innovation-to-Impact (migration 0011). All nullable: ideas from before keep working unchanged.
+    pathway: Optional[str] = Field(default=None, index=True)  # new_idea | fast_track (config.PATHWAYS)
+    maturity_stage: Optional[int] = Field(default=None, index=True)  # 1..7 (config.MATURITY_STAGES), as the employee stated it
+    categories: Optional[list] = Field(default=None, sa_column=Column(JSON))  # programme category keys, e.g. ["automate"]
+    programme_key: Optional[str] = Field(default=None, index=True)  # InnovationProgramme.key the idea was submitted into
+    programme_version: Optional[int] = None  # programme (and policy) version pinned at submission
+    programme_status: Optional[str] = Field(default=None, index=True)  # latest panel outcome (programme.OUTCOMES)
+    # Eligibility checks recorded by authorised people: {"backlog": {...}, "duplicate": {...}, "customer": {...}}
+    eligibility: Optional[dict] = Field(default=None, sa_column=Column(JSON))
 
 
 class IdeaRevision(SQLModel, table=True):
@@ -336,3 +345,98 @@ class FileBlob(SQLModel, table=True):
     after that attachment's access check, so it carries no tenant_id column of its own."""
     key: str = Field(primary_key=True)
     data: bytes = Field(sa_column=Column(LargeBinary, nullable=False))
+
+
+class InnovationProgramme(SQLModel, table=True):
+    """A company's innovation programme (e.g. an Innovation League): categories, rubric, validity threshold,
+    fair-play rules, rewards, panel and SLA. Every save is a new version row with the same key; ideas, panel
+    decisions and rewards pin the version they were judged under. Tenant data, never a global default."""
+    tenant_id: Optional[str] = Field(default=None, index=True, nullable=False)  # owning tenant (company)
+    id: Optional[int] = Field(default=None, primary_key=True)
+    key: str = Field(index=True)  # slug, e.g. innovation-league
+    version: int = 1
+    name: str
+    status: str = "active"  # draft | active | closed
+    config: dict = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+    note: Optional[str] = None
+    created_by: str = "system"
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class InnovationContributor(SQLModel, table=True):
+    """A named person on an innovation (team entries). Kept for the whole lifecycle; removal is soft."""
+    tenant_id: Optional[str] = Field(default=None, index=True, nullable=False)  # owning tenant (company)
+    id: Optional[int] = Field(default=None, primary_key=True)
+    idea_id: str = Field(index=True)
+    user_id: str = Field(index=True)
+    name: str
+    role: str = "contributor"  # lead | contributor
+    contribution: Optional[str] = None  # what they did, in the submitter's words
+    added_by: str = ""
+    created_at: datetime = Field(default_factory=utcnow)
+    removed_at: Optional[datetime] = None
+    removed_by: Optional[str] = None
+
+
+class PanelDecision(SQLModel, table=True):
+    """A programme panel decision with everything it was made under: programme version, idea revision, the
+    panel's own criterion ratings and the backend-computed score, the AI run it saw, and the eligibility checks."""
+    tenant_id: Optional[str] = Field(default=None, index=True, nullable=False)  # owning tenant (company)
+    id: Optional[int] = Field(default=None, primary_key=True)
+    idea_id: str = Field(index=True)
+    revision: int
+    outcome: str  # programme.OUTCOMES key
+    reason: str = Field(sa_column=Column(Text, nullable=False))
+    actor_id: str
+    actor_name: str
+    programme_key: str
+    programme_version: int
+    ratings: Optional[dict] = Field(default=None, sa_column=Column(JSON))  # {criterion key: 1-5} by the panel
+    panel_score: Optional[float] = None  # computed by the backend from ratings and the programme rubric
+    threshold: Optional[float] = None
+    evaluation_id: Optional[int] = None  # the AI assessment the panel had in front of it
+    ai_score: Optional[float] = None
+    eligibility: Optional[dict] = Field(default=None, sa_column=Column(JSON))  # snapshot of the checks
+    evidence: Optional[str] = Field(default=None, sa_column=Column(Text))  # evidence the panel relied on
+    conflict_note: Optional[str] = None  # declared conflicts of interest of other panel members
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class InnovationReward(SQLModel, table=True):
+    """A reward milestone approved (or declined) by the panel for one innovation. Never created by the AI.
+    The rule snapshot keeps the reward traceable to the programme version it came from."""
+    tenant_id: Optional[str] = Field(default=None, index=True, nullable=False)  # owning tenant (company)
+    id: Optional[int] = Field(default=None, primary_key=True)
+    idea_id: str = Field(index=True)
+    milestone: str  # programme reward key, e.g. valid_idea
+    programme_key: str
+    programme_version: int
+    rule: dict = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))  # reward rule snapshot
+    reward_label: str
+    amount_inr: Optional[float] = None  # None = amount not disclosed by the programme
+    status: str = "approved"  # approved | declined | fulfilled
+    reason: str = Field(sa_column=Column(Text, nullable=False))
+    decided_by: str
+    decided_by_name: str
+    decided_at: datetime = Field(default_factory=utcnow)
+    panel_decision_id: Optional[int] = None
+    fulfilment_ref: Optional[str] = None
+    fulfilled_at: Optional[datetime] = None
+    fulfilled_by: Optional[str] = None
+
+
+class RewardAllocation(SQLModel, table=True):
+    """One named contributor's share of a reward. Excluded people keep a row with the rule that excluded them."""
+    tenant_id: Optional[str] = Field(default=None, index=True, nullable=False)  # owning tenant (company)
+    id: Optional[int] = Field(default=None, primary_key=True)
+    reward_id: int = Field(index=True)
+    idea_id: str = Field(index=True)
+    milestone: str
+    user_id: str = Field(index=True)
+    name: str
+    share: float = 0.0  # fraction of the reward (equal split among named members)
+    amount_inr: Optional[float] = None
+    status: str = "allocated"  # allocated | excluded
+    excluded_reason: Optional[str] = None
+    period: Optional[str] = None  # YYYY-MM the monthly limit is counted in
+    created_at: datetime = Field(default_factory=utcnow)

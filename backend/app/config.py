@@ -46,6 +46,41 @@ IDEA_TYPES = [
 IDEA_TYPE_KEYS = [t["key"] for t in IDEA_TYPES]
 GROWTH_TYPES = {t["key"] for t in IDEA_TYPES if t["growth"]}
 
+# Innovation-to-Impact (P0). Generic Innovexa concepts; programme rules (categories, rubric, rewards...) are tenant data.
+MATURITY_STAGES = [
+    {"stage": 1, "key": "problem", "label": "Problem / opportunity", "bring": "A problem or opportunity",
+     "hint": "You have spotted a problem, a repetitive task, a customer pain point or an opportunity."},
+    {"stage": 2, "key": "idea", "label": "Proposed idea", "bring": "A proposed solution",
+     "hint": "You have an idea for how to solve it."},
+    {"stage": 3, "key": "concept", "label": "Concept / design", "bring": "A concept or design",
+     "hint": "You have a workflow, architecture, mock-up or technical design."},
+    {"stage": 4, "key": "poc", "label": "Working POC / prototype", "bring": "A working POC or prototype",
+     "hint": "Something works and can be demonstrated."},
+    {"stage": 5, "key": "pilot", "label": "Pilot / tested solution", "bring": "A tested pilot",
+     "hint": "It has been tried with an approved team, users or customer environment."},
+    {"stage": 6, "key": "implemented", "label": "Implemented / in use", "bring": "An implemented innovation",
+     "hint": "It is in operational use today."},
+    {"stage": 7, "key": "impact_verified", "label": "Impact verified", "bring": None,
+     "hint": "Outcomes independently verified with evidence (set by verification, never at submission)."},
+]
+STAGE_LABELS = {s["stage"]: s["label"] for s in MATURITY_STAGES}
+SUBMITTABLE_STAGES = [s["stage"] for s in MATURITY_STAGES if s["bring"]]
+PATHWAYS = {"new_idea": "New idea journey", "fast_track": "Existing POC / completed innovation (fast track)"}
+FAST_TRACK_FROM_STAGE = 4
+# Extra free-text fields of a stage-aware submission (stored in Idea.details and snapshotted per revision).
+INNOVATION_TEXT_FIELDS = (
+    "completed_work", "remaining_work", "technologies", "effort_invested", "results", "limitations",
+    "risks_dependencies", "security_notes", "poc_description", "technical_approach", "what_works", "tested",
+    "test_results", "deployment_status", "adoption", "measured_results", "demo_link", "repo_link",
+)
+# Structured (non-citable) keys kept in the revision snapshot so a run on an old revision sees that revision's stage.
+INNOVATION_META_FIELDS = ("maturity_stage", "pathway", "categories")
+
+
+def pathway_for(stage: int) -> str:
+    return "fast_track" if stage >= FAST_TRACK_FROM_STAGE else "new_idea"
+
+
 # Departments a user can belong to (ideas use DEPARTMENTS).
 USER_DEPARTMENTS = DEPARTMENTS + ["Leadership", "IT Admin"]
 

@@ -33,6 +33,28 @@ GUIDANCE = {
     "effort": "Higher rating = LOWER implementation effort (favourable): complexity, time, skills, dependencies, coordination.",
     "risk": ("Higher rating = LOWER residual risk (favourable): security, privacy, client confidentiality, regulation, "
              "operational, technical and adoption risk."),
+    # Programme rubrics (e.g. an Innovation League) can use these keys.
+    "business_value": ("Customer value, new customer scope, new billing opportunities or other business outcomes. "
+                       "Customer demand counts only if the sources show it (customer-confirmed feedback, not the "
+                       "employee's assumption). Never invent revenue, billing or customer interest."),
+    "reusability": ("Whether the solution can be reused across teams, departments or customers, judged on what it "
+                    "actually is (a reusable component, template or tool) rather than on hopes of reuse."),
+    "clarity": ("Whether the problem and the solution are clearly and specifically stated so a panel can judge them. "
+                "Rate the submission's clarity, not the idea's merit."),
+}
+
+STAGE_GUIDANCE = {
+    1: "Problem / opportunity only. Do not expect a solution design or a POC; judge the problem and the opportunity.",
+    2: "Proposed idea. Judge the proposal; a POC is not required at this stage.",
+    3: "Concept / design. Judge the design or workflow supplied; it shows a design exists, not that it works.",
+    4: ("Working POC / prototype (employee claim). Judge feasibility against the POC evidence actually supplied (demo, "
+        "repository, test results, documents). A POC shows a working concept, not production readiness. If it is "
+        "claimed to work but no evidence is supplied, list the evidence needed."),
+    5: ("Pilot / tested solution (employee claim). Judge against the test results, participants and feedback "
+        "supplied; ask for the pilot evidence that is missing. A successful demo does not prove adoption or value."),
+    6: ("Implemented / in use (employee claim). Judge using rollout, adoption and outcome evidence. Implementation "
+        "does not prove realised savings or customer value; separate measured results from potential impact."),
+    7: "Impact verified by the company. Use the verified outcomes; still separate verified from claimed figures.",
 }
 
 
@@ -149,6 +171,12 @@ def user_prompt(idea: dict) -> str:
     vals = idea.get("_validations") or []
     parts.append("<validation_evidence>\n" + ("\n".join(_doc("validation", d) for d in vals)
                                              or "(no validation recorded by authorised people)") + "\n</validation_evidence>")
+    stage = fields.get("maturity_stage")
+    if isinstance(stage, int) and stage in STAGE_GUIDANCE:
+        parts.append(f"<maturity_stage stage=\"{stage}\" pathway=\"{fields.get('pathway', '')}\">\n"
+                     f"The employee says the innovation is at stage {stage}. {STAGE_GUIDANCE[stage]} Assess it at its "
+                     "actual stage: never require a later stage than claimed, never treat the stage itself as proof "
+                     "that it works or delivers value, and suggest next steps that fit this stage.\n</maturity_stage>")
     if idea.get("_missing"):
         parts.append("<missing_context>\n" + "\n".join(f"- {m}" for m in idea["_missing"]) + "\n</missing_context>")
     permitted = idea.get("_permitted")

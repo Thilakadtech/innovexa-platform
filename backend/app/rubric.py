@@ -81,4 +81,19 @@ def save_rubric(session: Session, items: list[dict], actor: str, note: Optional[
 
 
 def find_version(session: Session, version: str) -> Optional[dict]:
-    return next((v for v in versions(session) if v["version"] == version), None)
+    """A company rubric version (rubric-v1 / rubric-tN) or a programme rubric (prog-<key>-v<n>)."""
+    hit = next((v for v in versions(session) if v["version"] == version), None)
+    if hit is None and (version or "").startswith("prog-"):
+        from .programme import find_rubric
+        hit = find_rubric(session, version)
+    return hit
+
+
+def rubric_for_idea(session: Session, idea) -> dict:
+    """The rubric an idea is assessed with: its programme's pinned rubric, else the company's active rubric."""
+    if getattr(idea, "programme_key", None):
+        from .programme import for_idea, rubric_id
+        p = for_idea(session, idea)
+        if p and (p.config or {}).get("rubric"):
+            return find_version(session, rubric_id(p)) or active_rubric(session)
+    return active_rubric(session)

@@ -167,13 +167,24 @@ def submit_idea(body: IdeaIn, bg: BackgroundTasks, user: Actor = Depends(current
     fields = dict(title=(body.title or "").strip() or derive_title(body.description), department=department,
                   description=body.description.strip(), expected_impact=(body.expected_impact or "").strip(),
                   details=clean_details(body), idea_type=body.idea_type)
+    from ..innovation import add_contributors, after_submit, check_submission, choose_programme, stage_meta
+    programme = choose_programme(session, user, body, department)
+    eligibility = check_submission(programme, body, fields)
+    meta = stage_meta(body, programme)
+    if meta:  # kept in the revision snapshot too, so an assessment of this revision sees its own stage
+        fields["details"] = {**(fields["details"] or {}), **meta}
     me = session.get(User, user.id)
     boss = session.get(User, me.manager_id) if me and me.manager_id else None
     manager_id = boss.id if boss and boss.is_active and boss.id != user.id else None
     idea = Idea(id=next_idea_id(session), submitter=user.name, submitter_id=user.id,
-                visibility=body.visibility, manager_id=manager_id, **fields)
+                visibility=body.visibility, manager_id=manager_id, **fields,
+                maturity_stage=meta.get("maturity_stage"), pathway=meta.get("pathway"), categories=meta.get("categories"),
+                programme_key=programme.key if programme else None,
+                programme_version=programme.version if programme else None,
+                programme_status="submitted" if programme else None, eligibility=eligibility or None)
     session.add(idea)
     session.add(IdeaRevision(idea_id=idea.id, revision=1, author=user.name, **fields))
+    team = add_contributors(session, idea, user, body.contributor_ids)
     if body.attachment_ids:
         from .files import link_to_idea
         link_to_idea(session, user, idea.id, body.attachment_ids)
@@ -181,6 +192,9 @@ def submit_idea(body: IdeaIn, bg: BackgroundTasks, user: Actor = Depends(current
              "No reporting manager set: any reviewer can pick it up."]
     if body.visibility == "sensitive":
         notes.append("Sensitive: visible to the contributor and authorised reviewers only.")
+    extra = after_submit(session, idea, user, programme, team)
+    if extra:
+        notes.append(extra)
     audit(session, "submitted", user.name, actor_id=user.id, idea_id=idea.id, revision=1, to_status=Status.SUBMITTED,
           note=" ".join(notes))
     if manager_id and body.visibility == "sensitive":
@@ -238,7 +252,9 @@ def detail(idea_id: str, user: Actor = Depends(current_user), session: Session =
     evals = by(Evaluation)
     route = compute_route(session, idea)
     rows = assignments(session, idea_id)
+    from .programme import innovation_view
     return {
+        "innovation": innovation_view(session, idea, user, evals[-1] if evals else None),
         "idea": idea,
         "evaluation": evals[-1] if evals else None,
         "evaluations": list(reversed(evals)),
@@ -282,6 +298,22 @@ def revise_idea(idea_id: str, body: IdeaRevise, bg: BackgroundTasks, user: Actor
     fields = dict(title=(body.title or "").strip() or idea.title, department=(body.department or idea.department),
                   description=body.description.strip(), expected_impact=(body.expected_impact or "").strip(),
                   details=clean_details(body), idea_type=body.idea_type or idea.idea_type)
+    from ..innovation import check_submission, stage_meta
+    from ..programme import for_idea
+    programme = for_idea(session, idea)
+    if programme:
+        if not body.categories and idea.categories:
+            body.categories = list(idea.categories)
+        if not body.confidentiality_ack and programme.config.get("rules", {}).get("confidentiality_ack_required"):
+            body.confidentiality_ack = True  # acknowledged at submission; the credential check still runs
+        check_submission(programme, body, fields)
+    if body.maturity_stage is None and idea.maturity_stage:
+        body.maturity_stage = min(idea.maturity_stage, 6)
+    meta = stage_meta(body, programme)
+    if meta:
+        fields["details"] = {**(fields["details"] or {}), **meta}
+        idea.maturity_stage, idea.pathway = meta.get("maturity_stage", idea.maturity_stage), meta.get("pathway", idea.pathway)
+        idea.categories = meta.get("categories", idea.categories)
     for k, v in fields.items():
         setattr(idea, k, v)
     idea.visibility = body.visibility

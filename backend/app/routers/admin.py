@@ -14,6 +14,7 @@ from ..company import active_profile, as_dict, source
 from ..departments import idea_departments
 from ..secrets_store import (company_credentials, current_models, delete_credential, list_models, load_credentials,
                              save_credential, save_models)
+from .. import programme as _prog
 from ..rubric import active_rubric, save_rubric, versions as rubric_versions
 from ..config import CRITERIA, DEMO_MODE, PLATFORM_TENANT_ID, SESSION_COOKIE, DEPARTMENTS, IDEA_TYPES, PROMPT_VERSION, RUBRIC_VERSION
 from ..db import get_session
@@ -55,7 +56,9 @@ def me(user: Actor = Depends(current_user), session: Session = Depends(get_sessi
     return {**user.public(), "tenant_name": t.name if t else None, "tenant_is_demo": bool(t and t.is_demo),
             "tenant_status": t.status if t else None,
             "is_manager": bool(session.exec(select(User.id).where(User.manager_id == user.id, User.is_active == True)  # noqa: E712
-                                            ).first())}
+                                            ).first()),
+            "is_panel": any(_prog.is_panel(p, user.id) for p in _prog.programmes(session)),
+            "programmes_open": [{"key": p.key, "name": p.name} for p in _prog.open_programmes(session)]}
 
 
 @router.get("/meta")

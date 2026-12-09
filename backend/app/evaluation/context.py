@@ -25,13 +25,13 @@ from typing import Optional
 from sqlmodel import Session, select
 
 from ..company import active_profile, as_dict, priorities, source as profile_source
-from ..config import IDEA_TYPE_KEYS, PROFILE_SOURCE, PROMPT_VERSION
+from ..config import IDEA_TYPE_KEYS, INNOVATION_META_FIELDS, INNOVATION_TEXT_FIELDS, PROFILE_SOURCE, PROMPT_VERSION
 from ..departments import idea_departments
 from ..models import Attachment, CompanyProfile, Evaluation, Idea, IdeaRevision, ProblemValidation
 from ..rubric import active_rubric, find_version
 
 IDEA_FIELDS = ("title", "department", "description", "expected_impact", "problem", "solution",
-               "affected_people", "evidence", "target_customer", "market_opportunity", "revenue_model")
+               "affected_people", "evidence", "target_customer", "market_opportunity", "revenue_model") + INNOVATION_TEXT_FIELDS
 CITABLE_FIELDS = tuple(f for f in IDEA_FIELDS if f != "department")
 MAX_IDEA_DOC_CHARS = 40_000       # all idea documents together
 MAX_COMPANY_EVIDENCE_CHARS = 15_000
@@ -160,7 +160,8 @@ def build_context(session: Session, ev: Evaluation) -> AssessmentContext:
                 "expected_impact": live.expected_impact, "idea_type": live.idea_type, **(live.details or {})}
         revision_id = None
         missing.append("No revision snapshot row; the idea's current fields (same revision number) were used.")
-    idea = {k: v for k, v in idea.items() if (k in IDEA_FIELDS or k == "idea_type") and v not in (None, "")}
+    idea = {k: v for k, v in idea.items()
+            if (k in IDEA_FIELDS or k == "idea_type" or k in INNOVATION_META_FIELDS) and v not in (None, "", [])}
     if idea.get("idea_type") not in IDEA_TYPE_KEYS:
         idea.pop("idea_type", None)
 

@@ -17,6 +17,35 @@ class IdeaDetails(BaseModel):
     target_customer: Optional[str] = Field(default=None, max_length=1000)
     market_opportunity: Optional[str] = Field(default=None, max_length=2000)
     revenue_model: Optional[str] = Field(default=None, max_length=1000)
+    # Stage-aware submission (Innovation-to-Impact). All optional and proportionate to the maturity stage.
+    completed_work: Optional[str] = Field(default=None, max_length=2000)
+    remaining_work: Optional[str] = Field(default=None, max_length=2000)
+    technologies: Optional[str] = Field(default=None, max_length=500)
+    effort_invested: Optional[str] = Field(default=None, max_length=300)
+    results: Optional[str] = Field(default=None, max_length=2000)
+    limitations: Optional[str] = Field(default=None, max_length=2000)
+    risks_dependencies: Optional[str] = Field(default=None, max_length=2000)
+    security_notes: Optional[str] = Field(default=None, max_length=1000)
+    poc_description: Optional[str] = Field(default=None, max_length=3000)
+    technical_approach: Optional[str] = Field(default=None, max_length=2000)
+    what_works: Optional[str] = Field(default=None, max_length=2000)
+    tested: Optional[str] = Field(default=None, max_length=2000)
+    test_results: Optional[str] = Field(default=None, max_length=2000)
+    deployment_status: Optional[str] = Field(default=None, max_length=500)
+    adoption: Optional[str] = Field(default=None, max_length=1000)
+    measured_results: Optional[str] = Field(default=None, max_length=2000)
+    demo_link: Optional[str] = Field(default=None, max_length=500)
+    repo_link: Optional[str] = Field(default=None, max_length=500)
+
+    @field_validator("demo_link", "repo_link")
+    @classmethod
+    def _link(cls, v):
+        if v in (None, ""):
+            return v
+        v = v.strip()
+        if not v.lower().startswith(("https://", "http://")) or " " in v:
+            raise ValueError("Links must start with https:// (or http://)")
+        return v
 
 
 class IdeaIn(BaseModel):
@@ -31,6 +60,13 @@ class IdeaIn(BaseModel):
     details: Optional[IdeaDetails] = None
     visibility: Literal["normal", "sensitive"] = "normal"
     attachment_ids: List[str] = Field(default_factory=list, max_length=10)  # files uploaded via POST /api/files
+    # Innovation-to-Impact: where the innovation is today. Missing = stage 2 (a proposed idea), as before.
+    maturity_stage: Optional[int] = Field(default=None, ge=1, le=6)
+    categories: List[str] = Field(default_factory=list, max_length=6)  # programme category keys
+    contributor_ids: List[str] = Field(default_factory=list, max_length=20)  # named team members (same company)
+    programme_key: Optional[str] = Field(default=None, max_length=60)
+    confidentiality_ack: bool = False  # "no customer data, patient information, credentials or production screenshots"
+    touches_customer_systems: bool = False
 
     @field_validator("idea_type")
     @classmethod
@@ -43,6 +79,7 @@ class IdeaIn(BaseModel):
 
 
 class IdeaRevise(IdeaIn):
+    contributor_ids: Optional[List[str]] = None  # None = keep the current team (manage it on the idea page)
     change_note: Optional[str] = Field(default=None, max_length=1000)
 
 
@@ -145,3 +182,47 @@ class IdeaSummary(BaseModel):
 
 class RerouteIn(BaseModel):
     reason: str = Field(min_length=3, max_length=1000)
+
+
+class ProgrammeIn(BaseModel):
+    config: dict
+    status: Literal["draft", "active", "closed"] = "active"
+    note: Optional[str] = Field(default=None, max_length=300)
+
+
+class ProgrammeFromTemplate(BaseModel):
+    template: str
+    panel_member_ids: List[str] = []
+    status: Literal["draft", "active"] = "active"
+
+
+class ContributorIn(BaseModel):
+    user_id: str
+    contribution: Optional[str] = Field(default=None, max_length=500)
+
+
+class EligibilityIn(BaseModel):
+    check: Literal["backlog", "duplicate", "customer"]
+    status: str  # backlog: clear | in_backlog; duplicate: none | duplicate_of; customer: not_needed | pending | approved | declined
+    reference: Optional[str] = Field(default=None, max_length=200)  # backlog item id / link
+    other_idea_id: Optional[str] = Field(default=None, max_length=40)  # duplicate of
+    customers: List[str] = []
+    note: str = Field(min_length=3, max_length=2000)
+
+
+class PanelDecisionIn(BaseModel):
+    outcome: str
+    reason: str = Field(min_length=3, max_length=4000)
+    ratings: Optional[dict] = None  # {criterion key: 1-5}; required (all criteria) for "valid"
+    evidence: Optional[str] = Field(default=None, max_length=2000)
+    conflict_note: Optional[str] = Field(default=None, max_length=500)
+
+
+class RewardIn(BaseModel):
+    milestone: str
+    decision: Literal["approve", "decline"] = "approve"
+    reason: str = Field(min_length=3, max_length=2000)
+
+
+class FulfilIn(BaseModel):
+    reference: str = Field(min_length=2, max_length=200)

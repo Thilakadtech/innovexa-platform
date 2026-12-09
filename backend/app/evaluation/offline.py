@@ -20,7 +20,7 @@ from __future__ import annotations
 import re
 
 from ..company import DEFAULT_PROFILE, source
-from ..config import GROWTH_TYPES, IDEA_TYPE_KEYS
+from ..config import GROWTH_TYPES, IDEA_TYPE_KEYS, INNOVATION_TEXT_FIELDS
 from .schema import (PLAUSIBLE_NOT_ESTABLISHED, AIReport, Alternative, BusinessCase, Claim, CriterionRating,
                      DepartmentSuggestion, IdeaUnderstanding, Improvements, PriorityAlignment, PriorityFit,
                      ProblemValidationView, Risk, StrategicAlignment, ValidatorSuggestion)
@@ -202,6 +202,7 @@ def evaluate_offline(idea: dict) -> AIReport:
     expected_impact = idea.get("expected_impact") or ""
     extra = " ".join(str(idea.get(k) or "") for k in ("problem", "solution", "affected_people", "evidence",
                                                       "target_customer", "market_opportunity", "revenue_model"))
+    extra += " " + " ".join(str(idea.get(k) or "") for k in INNOVATION_TEXT_FIELDS if k not in ("demo_link", "repo_link"))
     docs = idea.get("_documents") or []
     doc_text = " ".join(str(d.get("text") or "") for d in docs)
     field_text = f" {title} {description} {expected_impact} {extra} ".lower()  # the employee's own words
@@ -524,6 +525,10 @@ def evaluate_offline(idea: dict) -> AIReport:
     if growth and not type_chosen:
         assumptions.append(f"Read as a {kind} (the contributor did not choose a type)")
     clarity = "vague" if vague else ("clear" if quantified and desc_words >= 20 else "partly_clear")
+    crit += _programme_criteria(idea, profile, field_text, ref, vague, multi_team, clarity, crit)
+    rubric_keys = {c.get("key") for c in (profile.get("rubric") or [])}
+    if rubric_keys & {c.key for c in crit}:  # rate only the pinned rubric's criteria (others would be "unknown")
+        crit = [c for c in crit if c.key in rubric_keys]
     doc_refs = [d["id"] for d in docs if d.get("id")]
     if permitted:  # cite only sources that exist in this run (empty fields are not sources)
         for c in crit:
@@ -655,3 +660,79 @@ def _v4_sections(idea, profile, text, description, docs, priorities, matched, by
         conclusion=("Authorised reviewers have recorded validation evidence; see the validation records."
                     if validated else PLAUSIBLE_NOT_ESTABLISHED))
     return understanding, alignment, problem
+
+
+REUSE_WORDS = ["reusable", "reuse", "template", "library", "framework", "component", "plugin", "across teams",
+               "all teams", "any team", "every team", "other teams", "multiple teams", "across projects", "any project",
+               "other projects", "multiple clients", "other clients", "any customer", "other customers", "shared",
+               "generic", "configurable", "open source"]
+CUSTOMER_WORDS = ["customer", "client", "billing", "billable", "invoice", "scope", "upsell", "renewal", "revenue",
+                  "account", "sow", "change request"]
+
+
+def _programme_criteria(idea, profile, field_text, ref, vague, multi_team, clarity, crit):
+    """Ratings for programme rubric keys (business_value, reusability, clarity) and the maturity-stage nudge on
+    feasibility. Only for keys the pinned rubric actually uses, so the standard six-criterion runs are unchanged.
+    Everything here reads the employee's own fields: a stage or a POC is an employee claim, never verified."""
+    keys = {c.get("key") for c in (profile.get("rubric") or [])}
+    out = []
+    stage = idea.get("maturity_stage") if isinstance(idea.get("maturity_stage"), int) else None
+    poc_bits = [k for k in ("demo_link", "repo_link", "what_works", "poc_description", "test_results", "measured_results",
+                            "adoption") if idea.get(k)]
+    if stage and stage >= 4 and poc_bits:
+        for c in crit:
+            if c.key == "feasibility" and c.rating is not None:
+                lift = 2 if stage >= 6 and ("adoption" in poc_bits or "measured_results" in poc_bits) else 1
+                c.rating = _clamp(c.rating + lift)
+                c.rationale += (f" Plus {lift}: the employee reports a working {'implementation' if stage >= 6 else 'POC'} "
+                                f"({', '.join(k.replace('_', ' ') for k in poc_bits[:3])}); this is an employee claim the "
+                                "panel should verify (demo or evidence), not a verified fact.")
+                c.references = list(dict.fromkeys(c.references + [ref(k) for k in poc_bits[:3]]))
+                c.assumptions = list(dict.fromkeys((c.assumptions or []) + ["The reported POC works as described"]))
+    elif stage and stage >= 4:
+        for c in crit:
+            if c.key == "feasibility":
+                c.missing_evidence = list(dict.fromkeys((c.missing_evidence or []) + [
+                    "Evidence of the working POC (demo link, repository, screenshots without customer data, test results)"]))
+    if "business_value" in keys:
+        hits = _has(field_text, CUSTOMER_WORDS)
+        if vague:
+            bv, why, conf = None, "Business value cannot be judged yet: the submission is too brief.", "low"
+        elif hits:
+            bv = 3 + (1 if _has(field_text, ["billing", "billable", "invoice", "revenue", "scope", "upsell", "change request"]) else 0)
+            why = (f"Customer or business value is described (mentions {', '.join(hits[:3])}); demand is the employee's "
+                   "assumption until a customer confirms it.")
+            conf = "low"
+        else:
+            bv, why, conf = 2, ("Internal benefit only: no customer value, new scope or billing is described "
+                                "(a judgement on what is stated, not missing evidence)."), "medium"
+        out.append(CriterionRating(key="business_value", rating=bv, rationale=why, confidence=conf,
+                                   references=[ref("description")] + ([ref("expected_impact")] if idea.get("expected_impact") else []),
+                                   missing_evidence=["Customer-confirmed feedback, scope or billing evidence"] if bv else
+                                   ["Who benefits and how it creates business value"]))
+    if "reusability" in keys:
+        hits = _has(field_text, REUSE_WORDS)
+        if vague:
+            ru, why = None, "Reusability cannot be judged yet: the submission is too brief."
+        elif hits or multi_team:
+            ru = 4 if hits else 3
+            why = ("Described as reusable" + (f" ({', '.join(hits[:3])})" if hits else " across teams")
+                   + "; reuse is an expectation until another team adopts it.")
+        else:
+            ru, why = 2, "Described for one team or task; no reuse across teams or customers is mentioned."
+        out.append(CriterionRating(key="reusability", rating=ru, rationale=why, confidence="low",
+                                   references=[ref("description")],
+                                   missing_evidence=["Which other teams or customers could use it"]))
+    if "clarity" in keys:
+        has_problem = bool(idea.get("problem")) or stage == 1
+        has_solution = bool(idea.get("solution") or idea.get("poc_description"))
+        base = {"clear": 4, "partly_clear": 3, "vague": 2}[clarity]
+        cl = _clamp(base + (1 if has_problem and has_solution and clarity != "vague" else 0))
+        why = ({"clear": "Problem and benefit are stated specifically.",
+                "partly_clear": "Understandable, but the problem or the benefit is not stated specifically.",
+                "vague": "Too brief to tell what problem it solves or how."}[clarity]
+               + (" Problem and solution are stated separately." if has_problem and has_solution else ""))
+        out.append(CriterionRating(key="clarity", rating=cl, rationale=why, confidence="medium",
+                                   references=[ref("description")] + ([ref("problem")] if idea.get("problem") else []),
+                                   missing_evidence=[] if cl >= 4 else ["A one-line problem statement and a one-line solution"]))
+    return out

@@ -9,9 +9,10 @@ from sqlmodel import Session
 
 from ..company import active_profile, as_dict, priorities, reference_pattern
 from ..departments import idea_departments
-from ..rubric import active_rubric, find_version
+from ..rubric import active_rubric, find_version, rubric_for_idea
 from ..secrets_store import company_credentials
-from ..config import AI_ACTOR, AI_FALLBACK_TO_OFFLINE, CRITERIA, DEPARTMENTS, IDEA_TYPE_KEYS, PROMPT_VERSION, RUBRIC_VERSION
+from ..config import (AI_ACTOR, AI_FALLBACK_TO_OFFLINE, CRITERIA, DEPARTMENTS, IDEA_TYPE_KEYS, INNOVATION_TEXT_FIELDS,
+                      PROMPT_VERSION, RUBRIC_VERSION)
 from ..models import Evaluation, HistoryEvent, Idea, utcnow
 from ..tenancy import bind_tenant
 from pydantic import ValidationError
@@ -24,7 +25,7 @@ from .validate import has_errors, summary as val_summary, validate_report
 log = logging.getLogger(__name__)
 WEIGHTS = {c["key"]: c["weight"] for c in CRITERIA}
 IDEA_FIELDS = ("title", "department", "description", "expected_impact", "problem", "solution",
-               "affected_people", "evidence", "target_customer", "market_opportunity", "revenue_model")
+               "affected_people", "evidence", "target_customer", "market_opportunity", "revenue_model") + INNOVATION_TEXT_FIELDS
 
 
 def compute_score(report: AIReport, criteria: Optional[list[dict]] = None) -> Optional[float]:
@@ -87,7 +88,7 @@ def create_pending(session: Session, idea: Idea, provider: Optional[str], revisi
     rev = revision or idea.revision
     snap = revision_snapshot(session, idea.id, rev)
     ev = Evaluation(idea_id=idea.id, revision=rev, revision_id=snap.id if snap else None,
-                    requested_provider=provider or "auto", rubric_version=active_rubric(session)["version"],
+                    requested_provider=provider or "auto", rubric_version=rubric_for_idea(session, idea)["version"],
                     prompt_version=PROMPT_VERSION, profile_version=active_profile(session).version)
     session.add(ev)
     session.commit()
