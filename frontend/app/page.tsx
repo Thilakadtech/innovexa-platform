@@ -31,7 +31,7 @@ export default function LoginPage() {
   }, [])
 
   const go = (u: User) => {
-    const s = { id: u.id, name: u.name, department: u.department, roles: u.roles, title: u.title }
+    const s = { id: u.id, name: u.name, department: u.department, roles: u.roles, title: u.title, tenant_name: u.tenant_name }
     setSession(s)
     router.push(homeFor(s))
   }

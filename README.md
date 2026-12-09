@@ -82,3 +82,10 @@ The backend applies schema migrations on startup (`backend/app/migrate.py`, scri
 - Before applying a migration to a SQLite file, the backend copies it to `<file>.bak-<UTC time>`. To roll back: stop the backend and copy the backup over the database file.
 - On PostgreSQL, pending migrations stop startup unless `DB_AUTO_MIGRATE=true`; take a `pg_dump` first, or run `alembic upgrade head` yourself.
 - Needs the new dependency `alembic` (`pip install -r backend/requirements.txt`).
+
+## Tenancy (multi-company)
+
+Every business table has `tenant_id`; isolation is enforced on the server for every query and write (`backend/app/tenancy.py`), covered by `backend/tests/test_tenancy.py`.
+- Existing databases are upgraded by migration `0002_tenancy`: all existing rows go to the demo tenant `t-corvanta` (fictional Corvanta data). A backup is written first.
+- A new (non-demo) tenant starts with an empty company profile and an approval policy marked UNCONFIRMED; nothing about a real company is invented.
+- Idea ids (IDEA-###) stay unique across all tenants.

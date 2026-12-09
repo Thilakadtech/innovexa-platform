@@ -53,7 +53,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
           <div>
             <div className="font-semibold leading-tight">Innovexa</div>
-            <div className="text-muted-foreground text-xs">Innovation platform</div>
+            <div className="text-muted-foreground max-w-40 truncate text-xs" title={user.tenant_name ?? undefined}>{user.tenant_name ?? "Innovation platform"}</div>
           </div>
         </Link>
         <nav className="flex flex-1 flex-col gap-1 px-3">

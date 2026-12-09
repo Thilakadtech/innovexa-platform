@@ -76,8 +76,8 @@ def _filter_by_tenant(state):
             if touched & set(classes):
                 raise TenantContextError("Refused a tenant-scoped query with no tenant bound")
         return
-    opts = [with_loader_criteria(cls, lambda c, t=tenant: c.tenant_id == t, include_aliases=True)
-            for cls in classes]
+    # Plain expressions, not lambdas: lambda criteria are cached and could reuse another tenant's value.
+    opts = [with_loader_criteria(cls, cls.tenant_id == tenant, include_aliases=True) for cls in classes]
     state.statement = state.statement.options(*opts)
 
 

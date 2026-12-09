@@ -6,7 +6,7 @@ export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000
 
 /** The demo user picked on the sign-in screen. Only the id is sent to the backend, which
  *  resolves roles and department itself; roles here are just for showing the right screens. */
-export type SessionUser = Pick<User, "id" | "name" | "department" | "roles" | "title">
+export type SessionUser = Pick<User, "id" | "name" | "department" | "roles" | "title" | "tenant_name">
 
 const KEY = "idealoop.user.v2"
 

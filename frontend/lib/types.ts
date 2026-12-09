@@ -10,6 +10,8 @@ export interface User {
   title: string
   roles: RoleCode[]
   sme_area: string | null
+  tenant_id?: string
+  tenant_name?: string | null
 }
 
 export interface IdeaDetails {

@@ -38,8 +38,9 @@ def users(request: Request, session: Session = Depends(get_session)):
 
 
 @router.get("/me")
-def me(user: Actor = Depends(current_user)):
-    return user.public()
+def me(user: Actor = Depends(current_user), session: Session = Depends(get_session)):
+    t = session.get(Tenant, user.tenant_id)
+    return {**user.public(), "tenant_name": t.name if t else None, "tenant_is_demo": bool(t and t.is_demo)}
 
 
 @router.get("/meta")
