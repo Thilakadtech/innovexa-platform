@@ -1,0 +1,154 @@
+"""Model-agnostic AI providers.
+
+Every provider takes the same idea revision fields and returns the same AIReport, using the
+same prompt, so a manager can switch models per evaluation and compare results.
+To add a provider: subclass Provider, implement _evaluate, and add it to PROVIDERS.
+"""
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import dataclass, field
+from typing import Optional
+
+from .prompt import system_prompt, user_prompt
+from .schema import AIReport
+
+
+class ProviderError(RuntimeError):
+    pass
+
+
+@dataclass
+class Provider:
+    name: str
+    label: str
+    key_env: Optional[str]
+    model_env: str
+    default_model: str
+    suggested_models: list[str] = field(default_factory=list)
+
+    def api_key(self) -> Optional[str]:
+        return os.getenv(self.key_env) if self.key_env else None
+
+    def configured(self) -> bool:
+        return self.key_env is None or bool(self.api_key())
+
+    def model(self, override: Optional[str] = None) -> str:
+        return override or os.getenv(self.model_env) or self.default_model
+
+    def evaluate(self, idea: dict, model: Optional[str] = None) -> AIReport:
+        if not self.configured():
+            raise ProviderError(f"{self.label} is not configured: set {self.key_env}")
+        m = self.model(model)
+        if not m:
+            raise ProviderError(f"No model set for {self.label}: set {self.model_env} or choose one")
+        return self._evaluate(idea, m)
+
+    def _evaluate(self, idea: dict, model: str) -> AIReport:  # pragma: no cover
+        raise NotImplementedError
+
+    def info(self) -> dict:
+        return {
+            "name": self.name, "label": self.label, "configured": self.configured(),
+            "key_env": self.key_env, "default_model": self.model(),
+            "suggested_models": self.suggested_models,
+        }
+
+
+class GeminiProvider(Provider):
+    def _evaluate(self, idea: dict, model: str) -> AIReport:
+        from google import genai
+        from google.genai import types
+
+        client = genai.Client(api_key=self.api_key())
+        resp = client.models.generate_content(
+            model=model,
+            contents=user_prompt(idea),
+            config=types.GenerateContentConfig(
+                system_instruction=system_prompt(idea.get("_profile")),
+                response_mime_type="application/json",
+                response_json_schema=AIReport.model_json_schema(),
+            ),
+        )
+        if not resp.text:
+            raise ProviderError("Gemini returned an empty response")
+        return AIReport.model_validate_json(resp.text)
+
+
+class AnthropicProvider(Provider):
+    def _evaluate(self, idea: dict, model: str) -> AIReport:
+        import anthropic
+
+        client = anthropic.Anthropic(api_key=self.api_key())
+        kwargs = dict(
+            model=model,
+            max_tokens=16000,
+            system=system_prompt(idea.get("_profile")),
+            messages=[{"role": "user", "content": user_prompt(idea)}],
+            output_format=AIReport,
+        )
+        if model.startswith(("claude-opus-5", "claude-fable-5", "claude-sonnet-5-5")):
+            # Server-side fallback on a policy decline (re-runs on a fallback model).
+            resp = client.beta.messages.parse(
+                betas=["server-side-fallback-2026-07-01"], fallbacks="default", **kwargs
+            )
+        else:
+            resp = client.messages.parse(**kwargs)
+        if resp.stop_reason == "refusal" or resp.parsed_output is None:
+            raise ProviderError(f"Claude did not return an assessment (stop_reason={resp.stop_reason})")
+        return resp.parsed_output
+
+
+class OpenAICompatibleProvider(Provider):
+    """OpenAI or any OpenAI-compatible server (Azure, OpenRouter, Groq, Ollama, vLLM...).
+    Set OPENAI_BASE_URL to point at a compatible server."""
+
+    def _evaluate(self, idea: dict, model: str) -> AIReport:
+        import openai
+
+        client = openai.OpenAI(api_key=self.api_key(), base_url=os.getenv("OPENAI_BASE_URL") or None)
+        schema = json.dumps(AIReport.model_json_schema())
+        resp = client.chat.completions.create(
+            model=model,
+            response_format={"type": "json_object"},
+            messages=[
+                {"role": "system", "content": system_prompt(idea.get("_profile")) + "\n\nReturn JSON matching this JSON Schema:\n" + schema},
+                {"role": "user", "content": user_prompt(idea)},
+            ],
+        )
+        text = resp.choices[0].message.content
+        if not text:
+            raise ProviderError("Model returned an empty response")
+        return AIReport.model_validate_json(text)
+
+
+class OfflineProvider(Provider):
+    def _evaluate(self, idea: dict, model: str) -> AIReport:
+        from .offline import evaluate_offline
+        return evaluate_offline(idea)
+
+
+PROVIDERS: dict[str, Provider] = {
+    p.name: p
+    for p in [
+        GeminiProvider("gemini", "Google Gemini", "GEMINI_API_KEY", "GEMINI_MODEL", "gemini-3.8-flash",
+                       ["gemini-3.8-flash", "gemini-4-argon", "gemini-3.5-flash-lite"]),
+        AnthropicProvider("anthropic", "Anthropic Claude", "ANTHROPIC_API_KEY", "ANTHROPIC_MODEL", "claude-opus-5-5",
+                          ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]),
+        OpenAICompatibleProvider("openai", "OpenAI-compatible", "OPENAI_API_KEY", "OPENAI_MODEL", "", []),
+        OfflineProvider("offline", "Offline rubric (no AI)", None, "OFFLINE_MODEL", "rules-v3", ["rules-v3"]),
+    ]
+}
+
+
+def resolve(name: Optional[str]) -> Provider:
+    """'auto' (or empty) picks the first configured live provider, else offline."""
+    if name and name != "auto":
+        if name not in PROVIDERS:
+            raise ProviderError(f"Unknown provider '{name}'. Options: {', '.join(PROVIDERS)}")
+        return PROVIDERS[name]
+    for p in PROVIDERS.values():
+        if p.name != "offline" and p.configured() and p.model():
+            return p
+    return PROVIDERS["offline"]

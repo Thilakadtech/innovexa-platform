@@ -1,0 +1,123 @@
+"""Runs an evaluation for an idea revision and stores it with provenance."""
+from __future__ import annotations
+
+import logging
+import re
+from typing import Optional
+
+from sqlmodel import Session
+
+from ..company import active_profile, as_dict, priorities, reference_pattern
+from ..config import AI_FALLBACK_TO_OFFLINE, CRITERIA, DEPARTMENTS, IDEA_TYPE_KEYS, PROMPT_VERSION, RUBRIC_VERSION
+from ..models import Evaluation, HistoryEvent, Idea, utcnow
+from .providers import PROVIDERS, resolve
+from .schema import AIReport
+
+log = logging.getLogger(__name__)
+WEIGHTS = {c["key"]: c["weight"] for c in CRITERIA}
+IDEA_FIELDS = ("title", "department", "description", "expected_impact", "problem", "solution",
+               "affected_people", "evidence", "target_customer", "market_opportunity", "revenue_model")
+
+
+def compute_score(report: AIReport) -> Optional[float]:
+    """Rubric v1: sum(weight x rating / 5), one decimal. None ("Incomplete assessment") if any
+    criterion is Unknown. Never taken from the model."""
+    by_key = {c.key: c.rating for c in report.criteria}
+    missing = set(WEIGHTS) - set(by_key)
+    if missing:
+        raise ValueError(f"Assessment is missing criteria: {sorted(missing)}")
+    if any(by_key[k] is None for k in WEIGHTS):
+        return None
+    return round(sum(WEIGHTS[k] * by_key[k] / 5 for k in WEIGHTS), 1)
+
+
+# Backwards-compatible name used by older modules.
+weighted_score = compute_score
+
+
+def sanitise(report: AIReport, idea_id: str, profile: Optional[dict] = None) -> AIReport:
+    """Keep only resolvable references, allowed departments and the profile's priorities."""
+    profile = profile or as_dict(None)
+    ids = {p["id"] for p in priorities(profile)}
+    ok = re.compile(rf"^({re.escape(idea_id)}\.({'|'.join(IDEA_FIELDS)})|{reference_pattern(profile)})$")
+    for c in report.criteria:
+        c.references = [r for r in dict.fromkeys(c.references)
+                        if ok.match(r) and (".priority-" not in r or r.split(".")[-1] in ids)]
+    report.strategic_priorities = [p for p in report.strategic_priorities if p.priority_id in ids]
+    report.suggested_departments = [d for d in report.suggested_departments if d.department in DEPARTMENTS]
+    return report
+
+
+def idea_fields(idea: Idea, profile: Optional[dict] = None) -> dict:
+    """What the evaluator sees. `_profile` is trusted configuration (goes into the system prompt);
+    every other key is the untrusted submission."""
+    d = {"id": idea.id, "revision": idea.revision, "title": idea.title, "department": idea.department,
+         "description": idea.description, "expected_impact": idea.expected_impact}
+    if idea.idea_type in IDEA_TYPE_KEYS:
+        d["idea_type"] = idea.idea_type
+    if profile:
+        d["_profile"] = profile
+    for k, v in (idea.details or {}).items():
+        if k in IDEA_FIELDS and v:
+            d[k] = v
+    return d
+
+
+def create_pending(session: Session, idea: Idea, provider: Optional[str]) -> Evaluation:
+    ev = Evaluation(idea_id=idea.id, revision=idea.revision, requested_provider=provider or "auto",
+                    rubric_version=RUBRIC_VERSION, prompt_version=PROMPT_VERSION)
+    session.add(ev)
+    session.commit()
+    session.refresh(ev)
+    return ev
+
+
+def store_report(ev: Evaluation, report: AIReport, profile: Optional[dict] = None) -> None:
+    report = sanitise(report, ev.idea_id, profile)
+    if profile:
+        ev.profile_version = profile.get("version")
+    ev.report = report.model_dump()
+    ev.weighted_score = compute_score(report)
+    ev.complete = ev.weighted_score is not None
+
+
+def score_note(ev: Evaluation) -> str:
+    total = f"{ev.weighted_score}/100" if ev.complete else "Incomplete assessment (some criteria Unknown)"
+    prof = f", company profile v{ev.profile_version}" if ev.profile_version else ""
+    return f"{total} by {ev.provider} ({ev.model}), {ev.rubric_version}, {ev.prompt_version}{prof}"
+
+
+def run_evaluation(engine, evaluation_id: int, provider: Optional[str] = None, model: Optional[str] = None) -> None:
+    """Background job. Uses its own session. A failure never loses the idea; it can be retried."""
+    with Session(engine) as session:
+        ev = session.get(Evaluation, evaluation_id)
+        idea = session.get(Idea, ev.idea_id)
+        profile = as_dict(active_profile(session))
+        fields = idea_fields(idea, profile)
+        note = None
+        try:
+            p = resolve(provider or ev.requested_provider)
+            used_model = p.model(model)
+            try:
+                report = p.evaluate(fields, model)
+            except Exception as exc:  # provider failure
+                if not AI_FALLBACK_TO_OFFLINE or p.name == "offline":
+                    raise
+                log.warning("Provider %s failed, using offline rubric: %s", p.name, exc)
+                note = f"{p.label} failed ({type(exc).__name__}: {str(exc)[:200]}); offline rubric used instead."
+                p = PROVIDERS["offline"]
+                used_model = p.model()
+                report = p.evaluate(fields)
+            store_report(ev, report, profile)
+            ev.provider, ev.model, ev.status, ev.error = p.name, used_model, "done", note
+        except Exception as exc:
+            log.exception("Evaluation %s failed", evaluation_id)
+            ev.status, ev.error = "failed", f"{type(exc).__name__}: {str(exc)[:500]}"
+        ev.completed_at = utcnow()
+        session.add(ev)
+        session.add(HistoryEvent(
+            idea_id=idea.id, revision=ev.revision, kind="evaluated", actor="IdeaLoop AI",
+            note=(score_note(ev) if ev.status == "done"
+                  else f"AI unavailable: {ev.error}. The idea is saved; retry or continue with manual review."),
+        ))
+        session.commit()

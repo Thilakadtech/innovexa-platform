@@ -1,0 +1,127 @@
+"""Approval policy (PRD section 6, FR-12) and review readiness.
+
+Precedence, top-down:
+  1. Missing investment, risk, sensitivity or scope -> HOLD (no approval possible).
+  2. High risk or security/privacy/compliance sensitive -> mandatory SME review + leadership.
+  3. Several participating departments or company-wide reach -> all department reviews + leadership.
+  4. Investment above threshold -> leadership.
+  5. Otherwise (single department, low/medium risk, at or below threshold) -> that department's head.
+
+The route is always computed live from the ACTIVE policy for ideas that are not yet
+decided, so changing the threshold re-routes pending ideas. A decision stores the
+policy version and route it was made under, so history is never rewritten.
+"""
+from __future__ import annotations
+
+from typing import Optional
+
+from sqlmodel import Session, select
+
+from .auth import Actor, is_submitter
+from .config import DEFAULT_THRESHOLD_INR
+from .models import ApprovalPolicy, Idea, ReviewAssignment, Role
+
+RISK_LEVELS = ("low", "medium", "high")
+
+
+def active_policy(session: Session) -> ApprovalPolicy:
+    p = session.exec(select(ApprovalPolicy).order_by(ApprovalPolicy.version.desc())).first()
+    if not p:
+        p = ApprovalPolicy(version=1, threshold_inr=DEFAULT_THRESHOLD_INR,
+                           note="POC default (fictional example threshold)")
+        session.add(p)
+        session.commit()
+        session.refresh(p)
+    return p
+
+
+def inr(v: float) -> str:
+    return "INR " + f"{v:,.0f}"
+
+
+def compute_route(session: Session, idea: Idea, policy: Optional[ApprovalPolicy] = None) -> dict:
+    p = policy or active_policy(session)
+    depts = list(idea.participating_departments or [])
+    missing = []
+    if idea.investment_inr is None:
+        missing.append("confirmed investment (INR, 0 is valid)")
+    if idea.risk_level not in RISK_LEVELS:
+        missing.append("risk level")
+    if idea.sensitive_data is None:
+        missing.append("security/privacy sensitivity")
+    if not depts:
+        missing.append("participating departments (scope)")
+    out = {"policy_version": p.version, "threshold_inr": p.threshold_inr, "missing": missing,
+           "reasons": [], "sme_required": False, "required_departments": depts,
+           "approver_roles": [], "approver_department": None}
+    if missing:
+        out.update(route="hold", label="On hold",
+                   next_action="A reviewer must confirm: " + ", ".join(missing) + ".")
+        out["reasons"].append("Approval is blocked until the policy inputs are confirmed.")
+        return out
+    multi = len(depts) > 1 or bool(idea.company_wide)
+    above = idea.investment_inr > p.threshold_inr
+    if idea.risk_level == "high" or idea.sensitive_data:
+        out["sme_required"] = True
+        out["reasons"].append("High risk or security/privacy-sensitive: specialist (SME) review is mandatory "
+                              "and leadership approves regardless of investment.")
+        out["route"] = "leadership"
+    if multi:
+        out["reasons"].append(("Company-wide reach" if idea.company_wide else f"{len(depts)} participating "
+                               f"departments ({', '.join(depts)})") + ": all department reviews, leadership approves.")
+        out["route"] = "leadership"
+    if above:
+        out["reasons"].append(f"Investment {inr(idea.investment_inr)} is above the {inr(p.threshold_inr)} "
+                              f"threshold: leadership approves.")
+        out["route"] = "leadership"
+    if out.get("route") == "leadership":
+        out.update(label="Leadership approval", approver_roles=[Role.LDR])
+    else:
+        out.update(route="department_head", label=f"{depts[0]} department head",
+                   approver_roles=[Role.DEP, Role.LDR], approver_department=depts[0])
+        out["reasons"].append(f"Single department, {idea.risk_level} risk, investment {inr(idea.investment_inr)} "
+                              f"at or below {inr(p.threshold_inr)}: delegated to the {depts[0]} department head.")
+    out["next_action"] = "Collect the required reviews, then move to Decision Pending."
+    return out
+
+
+def can_decide(actor: Actor, idea: Idea, route: dict) -> tuple[bool, str]:
+    """Is this person an eligible approver for the idea under its current route?"""
+    if is_submitter(actor, idea):
+        return False, "Self-approval is blocked: route the decision to another eligible approver."
+    r = route["route"]
+    if r == "hold":
+        return False, route["next_action"]
+    if actor.has(Role.LDR):
+        return True, "Leadership"
+    if r == "department_head" and actor.has(Role.DEP) and actor.department == route["approver_department"]:
+        return True, f"{actor.department} department head (delegated authority)"
+    who = "leadership" if r == "leadership" else f"the {route['approver_department']} department head or leadership"
+    return False, f"This decision needs {who}."
+
+
+def review_readiness(session: Session, idea: Idea, route: dict) -> dict:
+    """Can the idea move from Under Review to Decision Pending? (PRD transition guard)"""
+    rows = session.exec(select(ReviewAssignment).where(ReviewAssignment.idea_id == idea.id)).all()
+    blockers = []
+    if not rows:
+        blockers.append("No reviewers assigned yet.")
+    for a in rows:
+        if not a.required:
+            continue
+        who = f"{a.department} review" if a.kind == "department" else f"{a.sme_area or 'specialist'} SME review"
+        if a.status == "pending":
+            blockers.append(f"{who} is pending.")
+        elif a.status == "stale" or a.reviewed_revision != idea.revision:
+            blockers.append(f"{who} is stale (idea was revised); the reviewer must re-confirm.")
+        elif a.blocking:
+            blockers.append(f"{who} raised an unresolved blocking concern.")
+    if route.get("sme_required") and not any(a.kind == "sme" for a in rows):
+        blockers.append("Policy requires a specialist (SME) review: assign one.")
+    covered = {a.department for a in rows if a.kind == "department"}
+    for d in route.get("required_departments") or []:
+        if d not in covered:
+            blockers.append(f"No {d} review assigned.")
+    if route["route"] == "hold":
+        blockers.append(route["next_action"])
+    return {"ready": not blockers, "blockers": blockers}

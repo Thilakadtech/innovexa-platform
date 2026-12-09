@@ -1,0 +1,303 @@
+"use client"
+
+import { useEffect, useState } from "react"
+import { AlertTriangle, Bot, Briefcase, Building2, CheckCircle2, Flag, HelpCircle, Lightbulb, Loader2, RefreshCw, Sparkles, Target } from "lucide-react"
+
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Separator } from "@/components/ui/separator"
+import { apiFetch } from "@/lib/api"
+import { CATEGORY_LABELS, CONFIDENCE_STYLES, CRITERION_LABELS, CRITERION_WEIGHTS, IDEA_TYPE_LABELS, PRIORITY_LABELS, fmtDate, ideaTypeStyle, providerLabel, ratingTone, scoreTone } from "@/lib/format"
+import type { Evaluation, Meta } from "@/lib/types"
+import { cn } from "@/lib/utils"
+
+function List({ items, empty = "None noted" }: { items: string[]; empty?: string }) {
+  if (!items.length) return <p className="text-muted-foreground text-sm">{empty}</p>
+  return <ul className="list-disc space-y-1 pl-5 text-sm">{items.map((x, i) => <li key={i}>{x}</li>)}</ul>
+}
+
+function Section({ icon: Icon, title, children }: { icon: React.ElementType; title: string; children: React.ReactNode }) {
+  return (
+    <div className="space-y-2">
+      <h4 className="flex items-center gap-1.5 text-sm font-semibold"><Icon className="text-primary size-4" /> {title}</h4>
+      {children}
+    </div>
+  )
+}
+
+export interface CoachSuggestion { title: string; problem: string; solution: string }
+
+export function AIReportCard({ evaluation, evaluations, ideaId, canRerun, canAccept, onAccept, onChanged }: {
+  evaluation: Evaluation | null
+  evaluations: Evaluation[]
+  ideaId: string
+  canRerun: boolean
+  canAccept: boolean
+  onAccept: (s: CoachSuggestion) => void
+  onChanged: () => void
+}) {
+  const [selectedId, setSelectedId] = useState<number | null>(null)
+  const [labels, setLabels] = useState<Record<string, string>>(PRIORITY_LABELS)
+  useEffect(() => {
+    apiFetch<Meta>("/api/meta").then((m) => setLabels({ ...PRIORITY_LABELS,
+      ...Object.fromEntries((m.strategic_priorities ?? []).map((p) => [p.id, p.label])) })).catch(() => {})
+  }, [])
+  const ev = evaluations.find((e) => e.id === selectedId) ?? evaluation
+  const rep = ev?.report
+  const imp = rep?.improvements
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2"><Bot className="text-primary size-5" /> AI assessment</CardTitle>
+        <CardDescription>
+          Decision support only: the AI cannot approve, spend or assign.{" "}
+          {ev && ev.status === "done" && <>Assessment #{ev.id} · revision {ev.revision} · {providerLabel(ev.provider, ev.model)} · {ev.rubric_version} · {ev.prompt_version}{ev.profile_version ? ` · company profile v${ev.profile_version}` : ""} · {fmtDate(ev.completed_at ?? ev.created_at)}</>}
+        </CardDescription>
+        {canRerun && <CardAction><RerunControl ideaId={ideaId} onDone={() => { setSelectedId(null); onChanged() }} /></CardAction>}
+      </CardHeader>
+      <CardContent className="space-y-6">
+        {!ev && <p className="text-muted-foreground text-sm">No AI assessment yet. Use “Re-evaluate” to run one.</p>}
+        {ev?.status === "pending" && (
+          <div className="text-muted-foreground flex items-center gap-2 text-sm"><Loader2 className="size-4 animate-spin" /> Evaluating with {ev.requested_provider}…</div>
+        )}
+        {ev?.status === "failed" && (
+          <Alert variant="destructive"><AlertTitle>AI unavailable</AlertTitle>
+            <AlertDescription>{ev.error} The idea is saved. Retry with “Re-evaluate” or continue with manual review.</AlertDescription></Alert>
+        )}
+        {ev?.status === "done" && ev.error && (
+          <Alert className="border-amber-200 bg-amber-50"><AlertTriangle /><AlertTitle>Fallback used: not a live model result</AlertTitle><AlertDescription>{ev.error}</AlertDescription></Alert>
+        )}
+        {ev?.status === "done" && ev.provider === "offline" && !ev.error && (
+          <p className="text-muted-foreground text-xs">Produced by the offline rubric (keyword rules, no language model). Configure Gemini or another provider for a live AI assessment.</p>
+        )}
+        {rep && ev && imp && (
+          <>
+            <div className="flex flex-wrap items-center gap-6">
+              <div className="min-w-28 text-center">
+                {ev.complete ? (
+                  <>
+                    <div className={cn("text-4xl font-bold tabular-nums", scoreTone(ev.weighted_score))}>{ev.weighted_score?.toFixed(1)}</div>
+                    <div className="text-muted-foreground text-xs">rubric score / 100</div>
+                  </>
+                ) : (
+                  <>
+                    <div className="text-lg font-semibold text-amber-700">Incomplete assessment</div>
+                    <div className="text-muted-foreground text-xs">some criteria are Unknown</div>
+                  </>
+                )}
+              </div>
+              <div className="min-w-60 flex-1 space-y-2">
+                <div className="flex flex-wrap gap-2">
+                  {rep.idea_type && <Badge variant="outline" className={ideaTypeStyle(rep.idea_type)}>{IDEA_TYPE_LABELS[rep.idea_type] ?? rep.idea_type}</Badge>}
+                  <Badge variant="secondary">{CATEGORY_LABELS[rep.category] ?? rep.category}</Badge>
+                  <Badge variant="outline" className={rep.clarity === "vague" ? "border-amber-300 text-amber-800" : ""}>
+                    {rep.clarity === "vague" ? "Needs clarification" : rep.clarity === "clear" ? "Clearly described" : "Partly clear"}
+                  </Badge>
+                  <Badge variant="outline" className={CONFIDENCE_STYLES[rep.confidence]}>{rep.confidence} confidence</Badge>
+                </div>
+                <p className="text-sm">{rep.summary}</p>
+              </div>
+            </div>
+
+            <div className="space-y-3">
+              {rep.criteria.map((c) => (
+                <div key={c.key} className="grid gap-1 sm:grid-cols-[170px_1fr]">
+                  <div className="flex items-center justify-between gap-2 text-sm sm:block">
+                    <div className="font-medium">{CRITERION_LABELS[c.key]}</div>
+                    <div className="text-muted-foreground text-xs">weight {CRITERION_WEIGHTS[c.key]}%</div>
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <div className="flex gap-1" aria-label={c.rating == null ? "Unknown" : `${c.rating} of 5`}>
+                        {[1, 2, 3, 4, 5].map((n) => (
+                          <span key={n} className={cn("h-2.5 w-7 rounded-sm", c.rating != null && n <= c.rating ? ratingTone(c.rating) : "bg-muted")} />
+                        ))}
+                      </div>
+                      <span className="w-16 text-sm font-semibold tabular-nums">{c.rating == null ? "Unknown" : `${c.rating} / 5`}</span>
+                      <Badge variant="outline" className={cn("h-5 px-1.5 text-[10px]", CONFIDENCE_STYLES[c.confidence])}>{c.confidence}</Badge>
+                    </div>
+                    <p className="text-muted-foreground mt-1 text-xs">{c.rationale}</p>
+                    {c.references.length > 0 && (
+                      <div className="mt-1 flex flex-wrap gap-1">
+                        {c.references.map((r) => <code key={r} className="bg-muted rounded px-1 text-[10px]" title={refTitle(r, labels)}>{r}</code>)}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ))}
+              <p className="text-muted-foreground text-[11px]">Score = Σ weight × rating ÷ 5, computed by IdeaLoop (not the model), only when every criterion is rated. Unknown means missing evidence, not a low rating. No automatic approval cutoff.</p>
+            </div>
+
+            {rep.business_case && (
+              <div className="space-y-3 rounded-lg border border-emerald-200 bg-emerald-50/40 p-4">
+                <h4 className="flex items-center gap-1.5 text-sm font-semibold"><Briefcase className="size-4 text-emerald-700" /> Business case (AI draft, unverified)</h4>
+                <dl className="grid gap-2 text-sm sm:grid-cols-[170px_1fr]">
+                  <dt className="text-muted-foreground">Target customer</dt><dd>{rep.business_case.target_customer}</dd>
+                  <dt className="text-muted-foreground">Market opportunity</dt><dd>{rep.business_case.market_opportunity}</dd>
+                  <dt className="text-muted-foreground">Revenue potential</dt><dd>{rep.business_case.revenue_potential}</dd>
+                  <dt className="text-muted-foreground">Client impact</dt><dd>{rep.business_case.client_impact}</dd>
+                  <dt className="text-muted-foreground">Fit with the company</dt><dd>{rep.business_case.company_fit}</dd>
+                </dl>
+                <div className="grid gap-4 md:grid-cols-2">
+                  <div><div className="mb-1 text-xs font-semibold">Assumptions to test</div><List items={rep.business_case.key_assumptions} /></div>
+                  <div><div className="mb-1 text-xs font-semibold">Cheap ways to validate</div><List items={rep.business_case.validation_steps} /></div>
+                </div>
+              </div>
+            )}
+
+            <div className="grid gap-6 md:grid-cols-2">
+              <Section icon={Flag} title="Strategic priorities">
+                {rep.strategic_priorities.length ? (
+                  <ul className="space-y-1 text-sm">{rep.strategic_priorities.map((p) => (
+                    <li key={p.priority_id}><span className="font-medium">{labels[p.priority_id] ?? p.priority_id}</span> <span className="text-muted-foreground">{p.rationale}</span></li>
+                  ))}</ul>
+                ) : <p className="text-muted-foreground text-sm">No configured priority matched.</p>}
+              </Section>
+              <Section icon={Building2} title="Suggested departments (a reviewer confirms)">
+                <ul className="space-y-1 text-sm">{rep.suggested_departments.map((d) => (
+                  <li key={d.department}><span className="font-medium">{d.department}</span>: <span className="text-muted-foreground">{d.reason} Check: {d.responsibility}.</span></li>
+                ))}</ul>
+              </Section>
+            </div>
+
+            <Separator />
+
+            <div className="space-y-3 rounded-lg border border-indigo-200 bg-indigo-50/40 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="flex items-center gap-1.5 text-sm font-semibold"><Sparkles className="text-primary size-4" /> AI coach suggestions</h4>
+                {canAccept && (
+                  <Button size="sm" onClick={() => onAccept({ title: imp.suggested_title, problem: imp.suggested_problem, solution: imp.suggested_solution })}>
+                    Review &amp; accept into a new revision
+                  </Button>
+                )}
+              </div>
+              <dl className="grid gap-2 text-sm sm:grid-cols-[110px_1fr]">
+                <dt className="text-muted-foreground">Title</dt><dd>{imp.suggested_title}</dd>
+                <dt className="text-muted-foreground">Problem</dt><dd>{imp.suggested_problem}</dd>
+                <dt className="text-muted-foreground">Solution</dt><dd>{imp.suggested_solution}</dd>
+                <dt className="text-muted-foreground">MVP</dt><dd>{imp.mvp_scope}</dd>
+              </dl>
+              <p className="text-muted-foreground text-[11px]">Nothing is overwritten automatically. Accepting opens an editable new revision; the original stays in the history.</p>
+            </div>
+
+            <div className="grid gap-6 md:grid-cols-2">
+              <Section icon={Target} title="Success measures"><List items={imp.success_metrics} /></Section>
+              {imp.clarifying_questions.length > 0 && (
+                <Section icon={HelpCircle} title="Questions for the contributor"><List items={imp.clarifying_questions} /></Section>
+              )}
+              <Section icon={HelpCircle} title="Missing information"><List items={rep.missing_information} /></Section>
+              <Section icon={AlertTriangle} title="Risks & mitigations">
+                <ul className="space-y-2 text-sm">
+                  {rep.risks.map((r, i) => <li key={i}><span className="font-medium">{r.risk}.</span> <span className="text-muted-foreground">{r.mitigation}</span></li>)}
+                </ul>
+              </Section>
+              <Section icon={CheckCircle2} title="Likely benefits"><List items={rep.benefits} /></Section>
+              <Section icon={HelpCircle} title="Assumptions (unverified)"><List items={rep.assumptions} /></Section>
+              {imp.edge_cases.length > 0 && <Section icon={AlertTriangle} title="Edge cases"><List items={imp.edge_cases} /></Section>}
+              <Section icon={Lightbulb} title="Uncertainty"><p className="text-sm">{rep.uncertainty}</p></Section>
+            </div>
+
+            <div className="bg-accent/60 rounded-lg p-4 text-sm">
+              <span className="font-semibold">Suggested next action for the reviewer: </span>{rep.recommended_next_step}
+            </div>
+          </>
+        )}
+        {evaluations.length > 1 && (
+          <div className="space-y-2">
+            <Label className="text-muted-foreground text-xs">Assessment runs (compare models or revisions)</Label>
+            <div className="flex flex-wrap gap-2">
+              {evaluations.map((e) => (
+                <Button key={e.id} size="sm" variant={e.id === ev?.id ? "secondary" : "outline"} onClick={() => setSelectedId(e.id)}>
+                  r{e.revision} · {providerLabel(e.provider ?? e.requested_provider, e.model)} · {e.status !== "done" ? e.status : e.complete ? e.weighted_score?.toFixed(1) : "incomplete"}
+                </Button>
+              ))}
+            </div>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  )
+}
+
+function refTitle(r: string, labels: Record<string, string>) {
+  if (r.startsWith("PROFILE-")) {
+    const part = r.split(".")[1]
+    return part === "company" ? `Company profile ${r.split(".")[0].replace("PROFILE-", "")}` : labels[part] ?? r
+  }
+  return `Field "${r.split(".").slice(1).join(".")}" of ${r.split(".")[0]}`
+}
+
+function RerunControl({ ideaId, onDone }: { ideaId: string; onDone: () => void }) {
+  const [meta, setMeta] = useState<Meta | null>(null)
+  const [open, setOpen] = useState(false)
+  const [provider, setProvider] = useState("default")
+  const [model, setModel] = useState("")
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState("")
+  useEffect(() => { if (open && !meta) apiFetch<Meta>("/api/meta").then(setMeta).catch(() => {}) }, [open, meta])
+  const p = meta?.ai.providers.find((x) => x.name === provider)
+
+  const run = async () => {
+    setBusy(true)
+    setError("")
+    try {
+      await apiFetch(`/api/ideas/${ideaId}/evaluate`, {
+        method: "POST",
+        body: JSON.stringify(provider === "default" ? {} : { provider, model: model || null }),
+      })
+      setOpen(false)
+      onDone()
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild><Button size="sm" variant="outline"><RefreshCw /> Re-evaluate</Button></DialogTrigger>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Run a new AI evaluation</DialogTitle>
+          <DialogDescription>Pick any configured provider and model. Earlier runs are kept so you can compare.</DialogDescription>
+        </DialogHeader>
+        <div className="space-y-4">
+          <div className="space-y-1.5">
+            <Label>AI provider</Label>
+            <Select value={provider} onValueChange={(v) => { setProvider(v); setModel("") }}>
+              <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="default">Default ({meta?.ai.resolved_provider ?? "…"})</SelectItem>
+                {meta?.ai.providers.map((x) => (
+                  <SelectItem key={x.name} value={x.name} disabled={!x.configured}>
+                    {x.label}{!x.configured && ` (set ${x.key_env})`}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          {p && p.name !== "offline" && (
+            <div className="space-y-1.5">
+              <Label htmlFor="model">Model</Label>
+              <Input id="model" list="model-options" value={model} onChange={(e) => setModel(e.target.value)} placeholder={p.default_model || "model id"} />
+              <datalist id="model-options">{p.suggested_models.map((m) => <option key={m} value={m} />)}</datalist>
+            </div>
+          )}
+          {error && <p className="text-destructive text-sm">{error}</p>}
+        </div>
+        <DialogFooter>
+          <Button variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
+          <Button onClick={run} disabled={busy}>{busy ? "Starting…" : "Run evaluation"}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}

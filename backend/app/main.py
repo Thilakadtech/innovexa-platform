@@ -1,0 +1,128 @@
+"""IdeaLoop AI backend: one FastAPI app (modular monolith).
+
+Feature packages written alongside the core (backend/overlap, backend/delivery) are
+mounted here if present, sharing the same database engine, session and identity.
+"""
+import importlib
+import logging
+from contextlib import asynccontextmanager
+
+from fastapi import Depends, FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from sqlmodel import Session
+
+from .audit import audit
+from .auth import Actor, current_user, hidden_idea_ids
+from .config import CORS_ORIGINS, SEED_MODE
+from .db import create_db, engine, get_session
+from .models import Role
+from .routers import admin, ideas
+from .seed import seed
+
+log = logging.getLogger("idealoop")
+loaded: dict = {}
+
+
+def seed_demo_links(s: Session) -> None:
+    """Demo: the staging trio was linked (not merged) by the triage reviewer; credit is kept on each idea."""
+    from overlap.store import IdeaLink
+    for a, b in (("IDEA-001", "IDEA-002"), ("IDEA-001", "IDEA-003")):
+        s.add(IdeaLink(source_id=a, target_id=b, kind="related", created_by="Anita Desai", confirmed_by="Anita Desai",
+                       relation="same_problem", note="Same staging-contention problem, different approaches (demo seed)"))
+    s.commit()
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    create_db()
+    for mod in loaded.values():
+        if hasattr(mod, "create_tables"):
+            mod.create_tables(engine)
+    with Session(engine) as s:
+        inserted = seed(s, SEED_MODE)
+        if inserted and SEED_MODE == "demo":
+            if "delivery" in loaded:
+                loaded["delivery"].seed(s)
+            if "overlap" in loaded:
+                seed_demo_links(s)
+    yield
+
+
+app = FastAPI(title="IdeaLoop AI", version="0.2.0", lifespan=lifespan)
+app.add_middleware(CORSMiddleware, allow_origins=CORS_ORIGINS, allow_credentials=True,
+                   allow_methods=["*"], allow_headers=["*"])
+app.include_router(admin.router)
+app.include_router(ideas.router)
+
+
+def on_merged(session: Session, user: Actor, new_id: str, source_ids: list[str], bg) -> None:
+    """A merged idea enters the normal flow: revision 1, a 'submitted' history event and an AI evaluation.
+    It is sensitive if any source was, and every source's grants carry over."""
+    from sqlmodel import select
+    from .auth import grant
+    from .models import Idea, IdeaAccess, IdeaRevision, Status
+    from .routers.ideas import schedule_evaluation
+    idea = session.get(Idea, new_id)
+    sources = [session.get(Idea, i) for i in source_ids]
+    sensitive = any((s.visibility or "normal") == "sensitive" for s in sources if s)
+    idea.visibility = "sensitive" if sensitive else "normal"
+    idea.details = {"merged_from": source_ids}
+    fields = dict(title=idea.title, department=idea.department, description=idea.description,
+                  expected_impact=idea.expected_impact, details=idea.details)
+    session.add(idea)
+    session.add(IdeaRevision(idea_id=new_id, revision=1, author=user.name,
+                             change_note=f"Merged from {', '.join(source_ids)}", **fields))
+    audit(session, "submitted", user.name, actor_id=user.id, idea_id=new_id, revision=1, to_status=Status.SUBMITTED,
+          note=f"Merged from {', '.join(source_ids)}; contributors credited: {idea.submitter}")
+    if sensitive:
+        for s in sources:
+            if s and s.submitter_id:
+                grant(session, new_id, s.submitter_id, f"contributor via {s.id}")
+            for g in session.exec(select(IdeaAccess).where(IdeaAccess.idea_id == s.id)).all():
+                grant(session, new_id, g.user_id, g.reason or f"access via {s.id}")
+        grant(session, new_id, user.id, "merged by reviewer")
+    session.commit()
+    session.refresh(idea)
+    schedule_evaluation(session, bg, idea)
+
+
+def overlap_viewer(user: Actor = Depends(current_user)):
+    """The overlap package's view of the caller: core roles and sensitive-idea filtering."""
+    import overlap
+
+    class AppViewer(overlap.Viewer):
+        name = user.name
+        can_confirm = user.has(Role.REV)
+
+        def hidden_ids(self, session):
+            return hidden_idea_ids(session, user)
+
+        def audit(self, session, idea_id, note):
+            audit(session, "link", user.name, actor_id=user.id, idea_id=idea_id, note=note)
+
+        def on_merged(self, session, new_id, source_ids, bg):
+            on_merged(session, user, new_id, source_ids, bg)
+
+    return AppViewer()
+
+
+# Optional feature modules: (package, url prefix)
+FEATURES = [("overlap", "/api/overlap"), ("delivery", "/api/delivery")]
+for pkg, prefix in FEATURES:
+    try:
+        mod = importlib.import_module(pkg)
+    except ModuleNotFoundError as e:
+        if e.name != pkg:
+            raise
+        continue
+    if hasattr(mod, "get_session"):
+        app.dependency_overrides[mod.get_session] = get_session
+    if hasattr(mod, "get_viewer"):
+        app.dependency_overrides[mod.get_viewer] = overlap_viewer
+    app.include_router(mod.router, prefix=prefix)
+    loaded[pkg] = mod
+
+
+@app.get("/api/health")
+def health():
+    return {"ok": True, "version": app.version, "features": sorted(loaded)}

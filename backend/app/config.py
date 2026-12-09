@@ -1,0 +1,74 @@
+"""Runtime configuration, read from environment variables (and backend/.env if present)."""
+import os
+from pathlib import Path
+
+try:
+    from dotenv import load_dotenv
+
+    load_dotenv(Path(__file__).resolve().parents[1] / ".env")
+except ImportError:  # python-dotenv is optional
+    pass
+
+# v2 schema (PRD v2.0) uses a new file so the old demo database is left untouched.
+DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./idealoop_v2.db")
+CORS_ORIGINS = os.getenv("CORS_ORIGINS", "http://localhost:3000").split(",")
+
+# Default AI provider for new evaluations: auto | gemini | anthropic | openai | offline (alias: none).
+# "auto" picks the first provider whose API key is set, else the offline rubric.
+LLM_PROVIDER = os.getenv("LLM_PROVIDER", "auto")
+# If a live provider fails (bad key, quota, network), fall back to the offline rubric
+# so the demo never breaks. The evaluation records which engine actually produced it.
+AI_FALLBACK_TO_OFFLINE = os.getenv("AI_FALLBACK_TO_OFFLINE", "true").lower() == "true"
+
+DEPARTMENTS = [
+    "QA", "Dev", "DevOps", "DBA", "PMO", "Admin", "Finance", "HR",
+    "Sales", "Marketing", "Operations", "Product", "Security", "Other",
+]
+# Idea types (extension to PRD v2.0, which assumed internal ideas): employees also propose growth
+# ideas for the business and for clients. The rubric stays the same six criteria; the AI reads
+# Impact and Cost effectiveness through the lens of the idea type.
+IDEA_TYPES = [
+    {"key": "internal_improvement", "label": "Internal improvement", "growth": False,
+     "hint": "Better processes, tools, cost, quality or workplace inside the company"},
+    {"key": "new_product", "label": "New product or service", "growth": True,
+     "hint": "Something new we could sell or offer to clients"},
+    {"key": "new_revenue", "label": "New revenue or market", "growth": True,
+     "hint": "A new revenue stream, pricing model, market or client segment"},
+    {"key": "product_improvement", "label": "Improve our product", "growth": True,
+     "hint": "Make an existing product or service of ours better for its users"},
+    {"key": "client_improvement", "label": "Improve a client's product", "growth": True,
+     "hint": "Improve a product, system or delivery we build or run for a client"},
+]
+IDEA_TYPE_KEYS = [t["key"] for t in IDEA_TYPES]
+GROWTH_TYPES = {t["key"] for t in IDEA_TYPES if t["growth"]}
+
+# Departments a user can belong to (ideas use DEPARTMENTS).
+USER_DEPARTMENTS = DEPARTMENTS + ["Leadership", "IT Admin"]
+
+# PRD v2.0 section 5, "POC rubric v1": six criteria rated 1-5 (5 = most favourable) or Unknown.
+RUBRIC_VERSION = "rubric-v1"
+PROMPT_VERSION = "prompt-v3"
+CRITERIA = [
+    {"key": "impact", "label": "Impact", "weight": 25,
+     "anchors": ["Limited benefit", "Meaningful local benefit", "Substantial recurring or strategic benefit"]},
+    {"key": "alignment", "label": "Strategic alignment", "weight": 20,
+     "anchors": ["No demonstrated fit", "One relevant priority", "Strong direct fit to priority"]},
+    {"key": "feasibility", "label": "Feasibility", "weight": 20,
+     "anchors": ["Major unresolved barrier", "Plausible with dependencies", "Demonstrated practical approach"]},
+    {"key": "cost_effectiveness", "label": "Cost effectiveness", "weight": 15,
+     "anchors": ["Poor value", "Plausible value relative to cost", "Strong evidenced value"]},
+    {"key": "effort", "label": "Effort", "weight": 10,
+     "anchors": ["High resource demand", "Moderate", "Low effort within available capacity"]},
+    {"key": "risk", "label": "Risk", "weight": 10,
+     "anchors": ["High unresolved risk", "Manageable with controls", "Low residual risk"]},
+]
+
+# Strategic priorities now live in the admin-editable company profile (app/company.py).
+# References to them look like PROFILE-v<version>.priority-01; PROFILE-v<version>.company cites the profile itself.
+PROFILE_SOURCE = "PROFILE"
+
+# Approval policy v1 default (PRD section 6, fictional example threshold, configurable by an admin).
+DEFAULT_THRESHOLD_INR = float(os.getenv("APPROVAL_THRESHOLD_INR", "50000"))
+# GUESS: who triages new and sensitive ideas (innovation champion). Seeded user ids.
+TRIAGE_USER_IDS = [x for x in os.getenv("TRIAGE_USER_IDS", "u-anita").split(",") if x]
+SEED_MODE = os.getenv("SEED_MODE", "demo")  # demo | fresh | none

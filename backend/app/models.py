@@ -1,0 +1,225 @@
+"""Database tables (PRD v2.0 logical records).
+
+The employee's own words (title, department, description, expected_impact and the
+optional extra details) are stored on the idea and snapshotted per revision; the
+original is never overwritten. Routing inputs, reviews, decisions and audit events
+are stored alongside, never mixed into the submission.
+
+New columns are nullable so feature modules that insert ideas with plain SQL
+(overlap merge) keep working.
+"""
+from datetime import datetime, timezone
+from typing import Optional
+
+from sqlalchemy import JSON, Column, Text
+from sqlmodel import Field, SQLModel
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class Status:
+    SUBMITTED = "Submitted"
+    UNDER_REVIEW = "Under Review"
+    NEEDS_REVISION = "Needs Revision"
+    DECISION_PENDING = "Decision Pending"
+    APPROVED = "Approved"
+    REJECTED = "Rejected"
+    PARKED = "Parked"
+    WITHDRAWN = "Withdrawn"
+    IN_IMPLEMENTATION = "In Implementation"
+    IMPLEMENTED = "Implemented"
+    IMPACT_VERIFIED = "Impact Verified"
+    CLOSED = "Closed"
+    ALL = [SUBMITTED, UNDER_REVIEW, NEEDS_REVISION, DECISION_PENDING, APPROVED, REJECTED, PARKED,
+           WITHDRAWN, IN_IMPLEMENTATION, IMPLEMENTED, IMPACT_VERIFIED, CLOSED]
+    PRE_APPROVAL = [SUBMITTED, UNDER_REVIEW, NEEDS_REVISION, DECISION_PENDING, PARKED]
+    POST_APPROVAL = [APPROVED, IN_IMPLEMENTATION, IMPLEMENTED, IMPACT_VERIFIED, CLOSED]
+
+
+class Role:
+    EMP = "EMP"   # employee
+    REV = "REV"   # department champion / reviewer
+    SME = "SME"   # specialist evaluator
+    DEP = "DEP"   # department head
+    LDR = "LDR"   # leadership
+    OWN = "OWN"   # implementation owner
+    ADM = "ADM"   # administrator
+    LABELS = {EMP: "Employee", REV: "Reviewer", SME: "Specialist (SME)", DEP: "Department head",
+              LDR: "Leadership", OWN: "Implementation owner", ADM: "Administrator"}
+
+
+class User(SQLModel, table=True):
+    """Seeded fictional identity. Roles are resolved server-side from here, never from the client."""
+    id: str = Field(primary_key=True)  # u-rahul
+    name: str
+    department: str
+    title: str = ""
+    roles: list = Field(default_factory=list, sa_column=Column(JSON))
+    sme_area: Optional[str] = None  # security | financial | technical | operational
+
+
+class Idea(SQLModel, table=True):
+    id: str = Field(primary_key=True)  # IDEA-001
+    title: str
+    department: str
+    description: str = Field(sa_column=Column(Text, nullable=False))
+    expected_impact: str = Field(sa_column=Column(Text, nullable=False))
+    details: Optional[dict] = Field(default=None, sa_column=Column(JSON))  # problem, solution, affected_people, evidence
+    visibility: Optional[str] = Field(default="normal")  # normal | sensitive
+    idea_type: Optional[str] = Field(default=None, index=True)  # config.IDEA_TYPES key; None = not stated
+    status: str = Field(default=Status.SUBMITTED, index=True)
+    revision: int = 1
+    submitter: str = Field(index=True)  # display name(s); merged ideas list all contributors
+    submitter_id: Optional[str] = Field(default=None, index=True)
+    reviewer: Optional[str] = None  # triage reviewer (name)
+    # Routing and policy inputs, confirmed by a human reviewer (PRD FR-09, FR-12).
+    participating_departments: Optional[list] = Field(default=None, sa_column=Column(JSON))
+    company_wide: Optional[bool] = None
+    investment_inr: Optional[float] = None  # total anticipated implementation spend, not savings
+    risk_level: Optional[str] = None  # low | medium | high
+    sensitive_data: Optional[bool] = None  # security / privacy / compliance sensitive
+    routing_confirmed_by: Optional[str] = None
+    routing_confirmed_at: Optional[datetime] = None
+    created_at: datetime = Field(default_factory=utcnow)
+    updated_at: datetime = Field(default_factory=utcnow)
+
+
+class IdeaRevision(SQLModel, table=True):
+    """Snapshot of the submitter's fields for every revision (originals are preserved)."""
+    id: Optional[int] = Field(default=None, primary_key=True)
+    idea_id: str = Field(index=True)
+    revision: int
+    title: str
+    department: str
+    description: str = Field(sa_column=Column(Text, nullable=False))
+    expected_impact: str = Field(sa_column=Column(Text, nullable=False))
+    details: Optional[dict] = Field(default=None, sa_column=Column(JSON))
+    idea_type: Optional[str] = None
+    change_note: Optional[str] = None
+    author: Optional[str] = None
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class IdeaAccess(SQLModel, table=True):
+    """Explicit grant to a sensitive idea (PRD record-level rules)."""
+    id: Optional[int] = Field(default=None, primary_key=True)
+    idea_id: str = Field(index=True)
+    user_id: str = Field(index=True)
+    reason: str = ""
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class Evaluation(SQLModel, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    idea_id: str = Field(index=True)
+    revision: int
+    status: str = "pending"  # pending | done | failed
+    provider: Optional[str] = None  # engine that actually produced it
+    model: Optional[str] = None
+    requested_provider: Optional[str] = None
+    rubric_version: Optional[str] = None
+    prompt_version: Optional[str] = None
+    profile_version: Optional[int] = None  # company profile version the assessment was judged against
+    weighted_score: Optional[float] = None  # None when any criterion is Unknown ("Incomplete assessment")
+    complete: Optional[bool] = None
+    report: Optional[dict] = Field(default=None, sa_column=Column(JSON))
+    error: Optional[str] = None
+    created_at: datetime = Field(default_factory=utcnow)
+    completed_at: Optional[datetime] = None
+
+
+class ReviewAssignment(SQLModel, table=True):
+    """One department's (or specialist's) independent review of an idea (PRD FR-10)."""
+    id: Optional[int] = Field(default=None, primary_key=True)
+    idea_id: str = Field(index=True)
+    kind: str = "department"  # department | sme
+    department: str  # department reviewed for; for SME reviews, the specialist area's department
+    sme_area: Optional[str] = None
+    required: bool = True
+    status: str = "pending"  # pending | submitted | stale
+    recommendation: Optional[str] = None  # support | support_with_conditions | needs_revision | do_not_support
+    comments: Optional[str] = Field(default=None, sa_column=Column(Text))
+    blocking: bool = False  # reviewer marks an unresolved mandatory blocker
+    reviewer_id: Optional[str] = None
+    reviewer_name: Optional[str] = None
+    reviewed_revision: Optional[int] = None
+    assigned_by: Optional[str] = None
+    created_at: datetime = Field(default_factory=utcnow)
+    submitted_at: Optional[datetime] = None
+
+
+class ApprovalPolicy(SQLModel, table=True):
+    """Versioned approval rule. Only the newest version is active; old versions stay for history."""
+    version: int = Field(primary_key=True)
+    threshold_inr: float
+    note: Optional[str] = None
+    created_by: str = "system"
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class CompanyProfile(SQLModel, table=True):
+    """Versioned company context every evaluation is judged against (admin-editable).
+    Only the newest version is active; each evaluation records the version it used."""
+    version: int = Field(primary_key=True)
+    name: str
+    industry: str
+    about: str = Field(sa_column=Column(Text, nullable=False))
+    domains: Optional[list] = Field(default=None, sa_column=Column(JSON))  # client industries / domains served
+    products_services: Optional[list] = Field(default=None, sa_column=Column(JSON))  # [{name, description}]
+    clients_markets: Optional[str] = Field(default=None, sa_column=Column(Text))
+    strategic_priorities: Optional[list] = Field(default=None, sa_column=Column(JSON))  # [{id, label, detail}]
+    constraints: Optional[str] = Field(default=None, sa_column=Column(Text))
+    note: Optional[str] = None
+    created_by: str = "system"
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class Decision(SQLModel, table=True):
+    """Human decision with the policy version and route it was made under (PRD FR-13)."""
+    id: Optional[int] = Field(default=None, primary_key=True)
+    idea_id: str = Field(index=True)
+    revision: int
+    outcome: str  # Approved | Rejected | Parked | Needs Revision
+    reason: str = Field(sa_column=Column(Text, nullable=False))
+    actor_id: str
+    actor_name: str
+    policy_version: int
+    route: str  # department_head | leadership
+    route_detail: Optional[dict] = Field(default=None, sa_column=Column(JSON))
+    ai_score: Optional[float] = None
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class Comment(SQLModel, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    idea_id: str = Field(index=True)
+    revision: int
+    author: str
+    author_id: Optional[str] = None
+    role: str  # role label shown next to the comment
+    body: str = Field(sa_column=Column(Text, nullable=False))
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class HistoryEvent(SQLModel, table=True):
+    """Audit trail (PRD FR-20): submissions, revisions, AI runs, routing, reviews, links,
+    policy changes, decisions, ownership and verification."""
+    id: Optional[int] = Field(default=None, primary_key=True)
+    idea_id: Optional[str] = Field(default=None, index=True)  # None for system events (policy changes)
+    revision: int = 0
+    kind: str  # submitted | revised | evaluated | status_changed | routing | review | decision | link |
+    #            policy_changed | ownership | milestone | verification | access
+    actor: str
+    actor_id: Optional[str] = None
+    from_status: Optional[str] = None
+    to_status: Optional[str] = None
+    note: Optional[str] = Field(default=None, sa_column=Column(Text))
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class AppSetting(SQLModel, table=True):
+    """Small key/value store, e.g. the default AI provider chosen by an admin in the UI."""
+    key: str = Field(primary_key=True)
+    value: Optional[str] = None
