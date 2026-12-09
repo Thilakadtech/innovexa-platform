@@ -5,7 +5,7 @@ import zipfile
 
 from sqlmodel import Session, select
 
-from tests.conftest import ADMIN, EMP, MGR, SUNITA
+from tests.conftest import ADMIN, EMP, MGR, SUNITA, as_
 
 
 def b64(data: bytes) -> str:
@@ -146,3 +146,54 @@ def test_roles_are_explicit_and_at_least_one(client):
     ok = client.post("/api/tenant/people", headers=ADMIN, json={"name": "It Admin", "email": "itadmin@corvanta.example",
                                                                  "department": dept, "roles": ["ADM"]})
     assert ok.status_code in (200, 201) and ok.json()["person"]["roles"] == ["ADM"]
+
+
+# ------------------------------------------------------------------ admin-managed model entries
+
+PLT = as_("u-platform-demo")
+
+
+def test_admin_adds_and_removes_openai_compatible_models(client, monkeypatch):
+    secret = "gsk_test_SECRET_123456789"
+    body = {"label": "Groq Llama", "kind": "openai", "base_url": "https://api.groq.com/openai/v1",
+            "model": "llama-test-70b", "api_key": secret}
+    assert client.post("/api/ai/models", headers=MGR, json=body).status_code == 403
+    assert client.post("/api/ai/models", headers=ADMIN, json={**body, "api_key": ""}).status_code == 422
+    r = client.post("/api/ai/models", headers=ADMIN, json=body)
+    assert r.status_code == 201 and secret not in r.text
+    mid = r.json()["id"]
+    p = next(x for x in r.json()["ai"]["providers"] if x["name"] == mid)
+    assert p["custom"] and p["label"] == "Groq Llama" and p["key_hint"] == "6789" and p["configured"] and p["scope"] == "company"
+    assert client.put("/api/ai/settings", headers=ADMIN, json={"provider": mid}).status_code == 200
+    assert secret not in client.get("/api/meta", headers=ADMIN).text
+    # the evaluation path finds the entry with its own key and endpoint
+    from app.db import engine
+    from app.evaluation.providers import resolve
+    from app.secrets_store import company_credentials
+    from app.tenancy import bind_tenant
+    with Session(engine) as s:
+        bind_tenant(s, "t-corvanta")
+        with company_credentials(s):
+            prov = resolve(mid)
+            assert prov.api_key() == secret and prov.base_url() == "https://api.groq.com/openai/v1"
+            assert prov.model() == "llama-test-70b"
+    # edit keeps the key when blank, delete resets the default
+    assert client.put(f"/api/ai/models/{mid}", headers=ADMIN, json={**body, "api_key": "", "model": "other"}).status_code == 200
+    v = client.delete(f"/api/ai/models/{mid}", headers=ADMIN).json()["ai"]
+    assert v["default_provider"] == "auto" and all(x["name"] != mid for x in v["providers"])
+    monkeypatch.setattr("app.routers.admin.DEMO_MODE", False)
+    local = {**body, "base_url": "http://localhost:11434/v1", "api_key": ""}
+    assert client.post("/api/ai/models", headers=ADMIN, json=local).status_code == 422  # no SSRF from a company admin
+
+
+def test_platform_models_are_shared_without_their_keys(client):
+    secret = "xai-PLATFORM-KEY-987654321"
+    r = client.post("/api/ai/models", headers=PLT, json={"label": "xAI Grok", "base_url": "https://api.x.ai/v1",
+                                                         "model": "grok-test", "api_key": secret})
+    assert r.status_code == 201, r.text
+    mid = r.json()["id"]
+    v = client.get("/api/ai/view", headers=ADMIN).json()["ai"]
+    shared = next(x for x in v["providers"] if x["name"] == mid)
+    assert shared["scope"] == "platform" and shared["configured"] and secret not in str(v)
+    assert client.delete(f"/api/ai/models/{mid}", headers=ADMIN).status_code == 404  # only the platform removes it
+    assert client.get("/api/ai/view", headers=EMP).status_code == 403

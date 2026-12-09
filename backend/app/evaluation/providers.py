@@ -28,6 +28,7 @@ class Provider:
     model_env: str
     default_model: str
     suggested_models: list[str] = field(default_factory=list)
+    custom: bool = False  # an admin-added model entry rather than a built-in provider
 
     def api_key(self) -> Optional[str]:
         """The current company's own key (Admin > AI model) first, then the server's environment key."""
@@ -77,7 +78,7 @@ class Provider:
         return {
             "name": self.name, "label": self.label, "configured": self.configured(),
             "key_env": self.key_env, "default_model": self.model(), "key_source": self.key_source(),
-            "suggested_models": self.suggested_models,
+            "suggested_models": self.suggested_models, "custom": self.custom,
         }
 
 
@@ -176,13 +177,55 @@ PROVIDERS: dict[str, Provider] = {
 }
 
 
-def resolve(name: Optional[str]) -> Provider:
-    """'auto' (or empty) picks the first configured live provider, else offline."""
-    if name and name != "auto":
-        if name not in PROVIDERS:
-            raise ProviderError(f"Unknown provider '{name}'. Options: {', '.join(PROVIDERS)}")
+KINDS = {"openai": OpenAICompatibleProvider, "gemini": GeminiProvider, "anthropic": AnthropicProvider}
+LOCAL_PREFIXES = ("http://localhost", "http://127.0.0.1")
+
+
+def from_entry(e: dict) -> Provider:
+    """A Provider for an admin-added model entry (Groq, xAI Grok, DeepSeek, Mistral, a local server...).
+    Its key, endpoint and model come from the entry, never from the environment."""
+    base = KINDS[e.get("kind") or "openai"]
+
+    def api_key(self):
+        if e.get("api_key"):
+            return e["api_key"]
+        return "local" if (e.get("base_url") or "").startswith(LOCAL_PREFIXES) else None  # local servers need none
+
+    def key_source(self):
+        return e.get("scope") if e.get("api_key") else None
+
+    cls = type(f"Custom{base.__name__}", (base,), {
+        "api_key": api_key,
+        "key_source": key_source,
+        "base_url": lambda self: e.get("base_url") or None,
+        "model": lambda self, override=None: override or e.get("model") or "",
+    })
+    p = cls(e["id"], e.get("label") or e["id"], "entry", "", e.get("model") or "", [e["model"]] if e.get("model") else [])
+    p.custom = True
+    p.base_url_value = e.get("base_url")
+    return p
+
+
+def entry_providers() -> list[Provider]:
+    from ..secrets_store import current_models
+    return [from_entry(e) for e in current_models().values() if (e.get("kind") or "openai") in KINDS]
+
+
+def find(name: str) -> Optional[Provider]:
+    if name in PROVIDERS:
         return PROVIDERS[name]
-    for p in PROVIDERS.values():
+    return next((p for p in entry_providers() if p.name == name), None)
+
+
+def resolve(name: Optional[str]) -> Provider:
+    """'auto' (or empty) picks the first configured live provider, else offline. Model entries the company
+    (or the platform) added are looked up inside company_credentials()."""
+    if name and name != "auto":
+        p = find(name)
+        if not p:
+            raise ProviderError(f"Unknown or removed model '{name}'")
+        return p
+    for p in [*entry_providers(), *PROVIDERS.values()]:
         if p.name != "offline" and p.configured() and p.model():
             return p
     return PROVIDERS["offline"]

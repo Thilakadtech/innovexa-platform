@@ -161,12 +161,22 @@ def submit_idea(body: IdeaIn, bg: BackgroundTasks, user: Actor = Depends(current
     audit(session, "submitted", user.name, actor_id=user.id, idea_id=idea.id, revision=1, to_status=Status.SUBMITTED,
           note="Sensitive: visible to the contributor and authorised reviewers only." if body.visibility == "sensitive" else None)
     if body.visibility == "sensitive":
-        for uid in TRIAGE_USER_IDS:
+        for uid in triage_reviewers(session, user):
             grant(session, idea.id, uid, "triage reviewer")
     session.commit()
     session.refresh(idea)
     schedule_evaluation(session, bg, idea)
     return detail(idea.id, user, session)
+
+
+def triage_reviewers(session: Session, submitter: Actor) -> list[str]:
+    """Who can triage a sensitive idea: the configured triage reviewers of this company (demo: TRIAGE_USER_IDS);
+    a company without any falls back to its own active Reviewers, so a sensitive idea is never stranded."""
+    people = session.exec(select(User)).all()  # this tenant only (tenant filter)
+    named = [u.id for u in people if u.id in TRIAGE_USER_IDS and u.is_active]
+    if named:
+        return named
+    return [u.id for u in people if u.is_active and Role.REV in (u.roles or []) and u.id != submitter.id]
 
 
 @router.get("/ideas", response_model=list[IdeaSummary])
@@ -422,8 +432,10 @@ def evaluate(idea_id: str, bg: BackgroundTasks, body: EvaluateIn = EvaluateIn(),
     if not (is_submitter(user, idea) or user.has(Role.REV, Role.SME, Role.DEP, Role.LDR, Role.ADM)):
         raise HTTPException(403, "Not allowed")
     if body.provider:
-        try:
-            resolve(body.provider)
-        except ProviderError as e:
-            raise HTTPException(400, str(e))
+        from ..secrets_store import company_credentials
+        with company_credentials(session):
+            try:
+                resolve(body.provider)
+            except ProviderError as e:
+                raise HTTPException(400, str(e))
     return schedule_evaluation(session, bg, idea, body.provider, body.model)

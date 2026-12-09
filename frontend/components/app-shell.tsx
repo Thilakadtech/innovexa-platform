@@ -51,7 +51,10 @@ const GROUPS: Group[] = [
     ],
   },
   { items: [{ href: "/company", label: "About the company", icon: Building2, show: can.aboutCompany }] },
-  { label: "Innovexa platform", items: [{ href: "/platform", label: "Companies", icon: Building, show: can.platform }] },
+  { label: "Innovexa platform", items: [
+    { href: "/platform", label: "Companies", icon: Building, show: can.platform },
+    { href: "/platform/models", label: "Shared AI models", icon: Sparkles, show: can.platform },
+  ] },
 ]
 
 function initials(name: string) {
@@ -61,7 +64,7 @@ function initials(name: string) {
 function isActive(href: string, pathname: string, tab: string | null) {
   const [path, query] = href.split("?")
   if (query) return pathname === path && (tab ?? "setup") === new URLSearchParams(query).get("tab")
-  return pathname === path || pathname.startsWith(path + "/")
+  return pathname === path || (path !== "/platform" && pathname.startsWith(path + "/"))
 }
 
 function Nav({ user, pathname, onNavigate }: { user: SessionUser; pathname: string; onNavigate?: () => void }) {

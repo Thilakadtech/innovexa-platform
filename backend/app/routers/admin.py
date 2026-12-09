@@ -2,20 +2,22 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from typing import List, Optional
+import secrets
+from typing import List, Literal, Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlmodel import Session, select
 
 from ..audit import audit
 from ..auth import Actor, current_user, hidden_idea_ids, require, works_with_ideas
 from ..company import active_profile, as_dict, source
 from ..departments import idea_departments
-from ..secrets_store import company_credentials, delete_credential, load_credentials, save_credential
+from ..secrets_store import (company_credentials, current_models, delete_credential, list_models, load_credentials,
+                             save_credential, save_models)
 from ..rubric import active_rubric, save_rubric, versions as rubric_versions
 from ..config import CRITERIA, DEMO_MODE, PLATFORM_TENANT_ID, SESSION_COOKIE, DEPARTMENTS, IDEA_TYPES, PROMPT_VERSION, RUBRIC_VERSION
 from ..db import get_session
-from ..evaluation.providers import PROVIDERS, resolve
+from ..evaluation.providers import LOCAL_PREFIXES, PROVIDERS, ProviderError, find, from_entry, resolve
 from ..models import AppSetting, ApprovalPolicy, CompanyProfile, Decision, HistoryEvent, Idea, Role, Status, Tenant, User
 from ..policy import active_policy, compute_route
 from ..schemas import AISettingsIn, CompanyProfileIn, PolicyIn
@@ -70,13 +72,55 @@ def meta(user: Actor = Depends(current_user), session: Session = Depends(get_ses
     }
 
 
-def _ai_view(session: Session, dp: str, dm: Optional[str]) -> dict:
+def _ai_view(session: Session, dp: Optional[str] = None, dm: Optional[str] = None) -> dict:
+    """Built-in providers plus the admin-added model entries (company and platform-shared). Never any key."""
+    if dp is None:
+        dp, dm = ai_defaults(session)
     creds = load_credentials(session)
     with company_credentials(session):
-        providers = [{**x.info(), "key_hint": (creds.get(x.name) or {}).get("hint") if (creds.get(x.name) or {}).get("api_key") else None,
-                      "base_url": (creds.get(x.name) or {}).get("base_url")} for x in PROVIDERS.values()]
-        resolved = resolve(dp).name
-    return {"default_provider": dp, "default_model": dm, "resolved_provider": resolved, "providers": providers}
+        builtins = [{**x.info(), "key_hint": (creds.get(x.name) or {}).get("hint") if (creds.get(x.name) or {}).get("api_key") else None,
+                     "base_url": (creds.get(x.name) or {}).get("base_url")} for x in PROVIDERS.values()]
+        models = current_models()
+        entries = [{**from_entry(e).info(), "kind": e.get("kind") or "openai", "base_url": e.get("base_url"),
+                    "model": e.get("model"), "scope": e.get("scope"), "key_hint": e.get("hint") if e.get("api_key") else None}
+                   for e in models.values()]
+        try:
+            resolved = resolve(dp).name
+        except ProviderError:
+            resolved = resolve("auto").name
+    return {"default_provider": dp, "default_model": dm, "resolved_provider": resolved,
+            "providers": builtins + entries}
+
+
+def _ai_admin(user: Actor, action: str) -> None:
+    """Company administrators manage their company's models; platform operators manage the shared catalog."""
+    require(user, Role.ADM, Role.PLT, action=action)
+
+
+def _check_base_url(user: Actor, base: Optional[str]) -> Optional[str]:
+    base = (base or "").strip().rstrip("/") or None
+    if not base:
+        return None
+    local = base.startswith(LOCAL_PREFIXES)
+    if not (base.startswith("https://") or local):
+        raise HTTPException(422, "The endpoint must start with https://")
+    if local and not (DEMO_MODE or user.has(Role.PLT)):
+        # A company admin pointing the shared server at its own internal addresses is not allowed (SSRF).
+        raise HTTPException(422, "Local endpoints (localhost) can only be set by the platform operator")
+    return base
+
+
+def _check_key(key: Optional[str]) -> Optional[str]:
+    key = (key or "").strip() or None
+    if key is not None and not 8 <= len(key) <= 400:
+        raise HTTPException(422, "That does not look like an API key")
+    return key
+
+
+@router.get("/ai/view")
+def ai_view(user: Actor = Depends(current_user), session: Session = Depends(get_session)):
+    _ai_admin(user, "view AI settings")
+    return {"ai": _ai_view(session)}
 
 
 class AIKeyIn(BaseModel):
@@ -86,32 +130,132 @@ class AIKeyIn(BaseModel):
 
 @router.put("/ai/keys/{provider}")
 def put_ai_key(provider: str, body: AIKeyIn, user: Actor = Depends(current_user), session: Session = Depends(get_session)):
-    """Store this company's own API key for a provider, encrypted. The key is never sent back."""
-    require(user, Role.ADM, action="manage AI keys")
+    """Store this company's own API key for a built-in provider, encrypted. The key is never sent back."""
+    _ai_admin(user, "manage AI keys")
     p = PROVIDERS.get(provider)
     if not p or not p.key_env:
         raise HTTPException(404, "This provider does not take a key")
-    key = (body.api_key or "").strip() or None
-    if key is not None and not 8 <= len(key) <= 400:
-        raise HTTPException(422, "That does not look like an API key")
+    key = _check_key(body.api_key)
     if key is None and not (load_credentials(session).get(provider) or {}).get("api_key"):
         raise HTTPException(422, "Enter the API key")
-    base = (body.base_url or "").strip() or None
-    if base and not base.startswith(("https://", "http://localhost", "http://127.0.0.1")):
-        raise HTTPException(422, "The base URL must start with https:// (or http://localhost for a local server)")
+    base = _check_base_url(user, body.base_url)
     save_credential(session, provider, key, base if provider == "openai" else None)
     audit(session, "settings_changed", user.name, actor_id=user.id, note=f"API key for {p.label} {'updated' if key else 'kept'} (company key)")
     session.commit()
-    return meta(user, session)
+    return {"ai": _ai_view(session)}
 
 
 @router.delete("/ai/keys/{provider}")
 def delete_ai_key(provider: str, user: Actor = Depends(current_user), session: Session = Depends(get_session)):
-    require(user, Role.ADM, action="manage AI keys")
+    _ai_admin(user, "manage AI keys")
     delete_credential(session, provider)
     audit(session, "settings_changed", user.name, actor_id=user.id, note=f"Company API key for {provider} removed")
     session.commit()
-    return meta(user, session)
+    return {"ai": _ai_view(session)}
+
+
+class ModelIn(BaseModel):
+    label: str = Field(min_length=1, max_length=60)
+    kind: Literal["openai", "gemini", "anthropic"] = "openai"
+    base_url: Optional[str] = Field(default=None, max_length=300)
+    model: str = Field(min_length=1, max_length=120)
+    api_key: Optional[str] = Field(default=None, max_length=400)  # blank on edit keeps the stored key
+
+
+@router.post("/ai/models", status_code=201)
+def add_model(body: ModelIn, user: Actor = Depends(current_user), session: Session = Depends(get_session)):
+    """Add a model entry, e.g. Groq, xAI Grok, DeepSeek or Mistral (OpenAI-compatible) with its own key."""
+    _ai_admin(user, "add AI models")
+    entries = list_models(session)
+    if len(entries) >= 30:
+        raise HTTPException(422, "Up to 30 models")
+    base = _check_base_url(user, body.base_url)
+    if body.kind == "openai" and not base:
+        raise HTTPException(422, "Enter the endpoint URL")
+    key = _check_key(body.api_key)
+    if not key and not (base or "").startswith(LOCAL_PREFIXES):
+        raise HTTPException(422, "Enter the API key")
+    e = {"id": "m-" + secrets.token_hex(4), "label": body.label.strip(), "kind": body.kind,
+         "base_url": base if body.kind == "openai" else None, "model": body.model.strip()}
+    save_models(session, entries + [e])
+    if key:
+        save_credential(session, e["id"], key, None)
+    audit(session, "settings_changed", user.name, actor_id=user.id, note=f"AI model added: {e['label']} ({e['model']})")
+    session.commit()
+    return {"ai": _ai_view(session), "id": e["id"]}
+
+
+@router.put("/ai/models/{model_id}")
+def edit_model(model_id: str, body: ModelIn, user: Actor = Depends(current_user), session: Session = Depends(get_session)):
+    _ai_admin(user, "edit AI models")
+    entries = list_models(session)
+    e = next((x for x in entries if x["id"] == model_id), None)
+    if not e:
+        raise HTTPException(404, "Model not found")
+    base = _check_base_url(user, body.base_url)
+    if body.kind == "openai" and not base:
+        raise HTTPException(422, "Enter the endpoint URL")
+    key = _check_key(body.api_key)
+    e.update(label=body.label.strip(), kind=body.kind, base_url=base if body.kind == "openai" else None, model=body.model.strip())
+    save_models(session, entries)
+    if key:
+        save_credential(session, model_id, key, None)
+    audit(session, "settings_changed", user.name, actor_id=user.id, note=f"AI model changed: {e['label']} ({e['model']})"
+          + ("; key replaced" if key else ""))
+    session.commit()
+    return {"ai": _ai_view(session)}
+
+
+@router.delete("/ai/models/{model_id}")
+def delete_model(model_id: str, user: Actor = Depends(current_user), session: Session = Depends(get_session)):
+    """Remove a model entry and its key. If it was the default, the default goes back to Automatic."""
+    _ai_admin(user, "remove AI models")
+    entries = list_models(session)
+    e = next((x for x in entries if x["id"] == model_id), None)
+    if not e:
+        raise HTTPException(404, "Model not found")
+    save_models(session, [x for x in entries if x["id"] != model_id])
+    delete_credential(session, model_id)
+    d = get_setting(session, "llm_provider")
+    if d and d.value == model_id:
+        d.value = "auto"
+        session.add(d)
+    audit(session, "settings_changed", user.name, actor_id=user.id, note=f"AI model removed: {e['label']}")
+    session.commit()
+    return {"ai": _ai_view(session)}
+
+
+class DiscoverIn(BaseModel):
+    kind: Literal["openai", "gemini", "anthropic"] = "openai"
+    base_url: Optional[str] = Field(default=None, max_length=300)
+    api_key: Optional[str] = Field(default=None, max_length=400)
+    model_id: Optional[str] = None  # an existing entry: use its stored key when none is typed
+
+
+@router.post("/ai/models/discover")
+def discover_models(body: DiscoverIn, user: Actor = Depends(current_user), session: Session = Depends(get_session)):
+    """List the model ids an endpoint offers (GET /models), so admins pick instead of typing."""
+    _ai_admin(user, "look up AI models")
+    base = _check_base_url(user, body.base_url)
+    key = _check_key(body.api_key)
+    if not key and body.model_id:
+        key = (load_credentials(session).get(body.model_id) or {}).get("api_key")
+    if not key and body.kind != "openai":
+        raise HTTPException(422, "Enter the API key")
+    try:
+        if body.kind == "openai":
+            import openai
+            client = openai.OpenAI(api_key=key or "local", base_url=base, timeout=15, max_retries=0)
+            ids = [m.id for m in client.models.list()]
+        elif body.kind == "anthropic":
+            import anthropic
+            ids = [m.id for m in anthropic.Anthropic(api_key=key, timeout=15, max_retries=0).models.list(limit=100)]
+        else:
+            from google import genai
+            ids = [m.name.removeprefix("models/") for m in genai.Client(api_key=key).models.list()]
+    except Exception as e:  # noqa: BLE001
+        return {"ok": False, "models": [], "detail": f"{type(e).__name__}: {str(e)[:200]}"}
+    return {"ok": True, "models": sorted(set(ids))[:300], "detail": f"{len(ids)} models found"}
 
 
 class AITestIn(BaseModel):
@@ -126,13 +270,13 @@ class _Ping(BaseModel):
 @router.post("/ai/test")
 def test_ai(body: AITestIn, user: Actor = Depends(current_user), session: Session = Depends(get_session)):
     """One tiny call to check the key and model work. Returns the provider's error text on failure."""
-    require(user, Role.ADM, action="test the AI connection")
-    p = PROVIDERS.get(body.provider)
-    if not p:
-        raise HTTPException(404, "Unknown provider")
-    if p.name == "offline":
-        return {"ok": True, "detail": "The offline rubric needs no key."}
+    _ai_admin(user, "test the AI connection")
     with company_credentials(session):
+        p = find(body.provider)
+        if not p:
+            raise HTTPException(404, "Unknown provider")
+        if p.name == "offline":
+            return {"ok": True, "detail": "The offline rubric needs no key."}
         try:
             r = p.generate("You are a connectivity check.", 'Return {"ok": true}.', _Ping, body.model)
             return {"ok": bool(r.ok), "detail": f"{p.label} answered using {p.model(body.model)}."}
@@ -175,8 +319,10 @@ def put_rubric(body: RubricIn, user: Actor = Depends(current_user), session: Ses
 @router.put("/ai/settings")
 def set_ai_settings(body: AISettingsIn, user: Actor = Depends(current_user), session: Session = Depends(get_session)):
     require(user, Role.ADM, action="change the AI settings")
-    if body.provider != "auto" and body.provider not in PROVIDERS:
-        raise HTTPException(400, f"Unknown provider {body.provider}")
+    if body.provider != "auto":
+        with company_credentials(session):
+            if not find(body.provider):
+                raise HTTPException(400, f"Unknown provider {body.provider}")
     for k, v in (("llm_provider", body.provider), ("llm_model", body.model or None)):
         s = get_setting(session, k) or AppSetting(key=k)
         s.value = v

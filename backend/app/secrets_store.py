@@ -23,6 +23,8 @@ from .models import AppSetting
 KEY_FILE = Path(__file__).resolve().parents[1] / ".secret_key"
 PREFIX = "ai_cred:"
 _creds: contextvars.ContextVar[dict] = contextvars.ContextVar("company_ai_creds", default={})
+_models: contextvars.ContextVar[dict] = contextvars.ContextVar("company_ai_models", default={})
+MODELS_KEY = "ai_models"  # admin-managed model entries (Groq, Grok, DeepSeek, ...) per company or platform-wide
 
 
 def _fernet():
@@ -59,11 +61,18 @@ def delete_credential(session: Session, provider: str) -> None:
         session.delete(row)
 
 
-def load_credentials(session: Session) -> dict[str, dict]:
+def _cred_rows(session: Session, tenant_id: Optional[str]):
+    stmt = select(AppSetting).where(AppSetting.key.startswith(PREFIX))
+    if tenant_id:  # another tenant's rows (only ever the platform catalog)
+        stmt = stmt.where(AppSetting.tenant_id == tenant_id).execution_options(skip_tenant=True)
+    return session.exec(stmt).all()
+
+
+def load_credentials(session: Session, tenant_id: Optional[str] = None) -> dict[str, dict]:
     """{provider: {"api_key", "hint", "base_url", "_enc"}} for the session's company. Undecryptable keys
     (e.g. SECRET_KEY changed) are treated as missing."""
     out: dict[str, dict] = {}
-    for row in session.exec(select(AppSetting).where(AppSetting.key.startswith(PREFIX))).all():
+    for row in _cred_rows(session, tenant_id):
         try:
             d = json.loads(row.value or "{}")
         except ValueError:
@@ -79,14 +88,67 @@ def load_credentials(session: Session) -> dict[str, dict]:
     return out
 
 
+# ------------------------------------------------------------------ model entries
+
+def _models_row(session: Session, tenant_id: Optional[str] = None) -> Optional[AppSetting]:
+    stmt = select(AppSetting).where(AppSetting.key == MODELS_KEY)
+    if tenant_id:
+        stmt = stmt.where(AppSetting.tenant_id == tenant_id).execution_options(skip_tenant=True)
+    return session.exec(stmt).first()
+
+
+def list_models(session: Session, tenant_id: Optional[str] = None) -> list[dict]:
+    """Model entries without keys: [{id, label, kind, base_url, model}]."""
+    row = _models_row(session, tenant_id)
+    try:
+        v = json.loads(row.value) if row and row.value else []
+    except ValueError:
+        v = []
+    return v if isinstance(v, list) else []
+
+
+def save_models(session: Session, entries: list[dict]) -> None:
+    row = _models_row(session) or AppSetting(key=MODELS_KEY)
+    row.value = json.dumps(entries)
+    session.add(row)
+
+
+def _platform_id() -> str:
+    from .config import PLATFORM_TENANT_ID
+    return PLATFORM_TENANT_ID
+
+
+def load_models(session: Session) -> dict[str, dict]:
+    """Every model entry this company may use, with decrypted keys: its own, then the platform's shared ones."""
+    from .tenancy import current_tenant
+    out: dict[str, dict] = {}
+    me = current_tenant(session)
+    scopes = [(None, "company")]
+    if me != _platform_id():
+        scopes.append((_platform_id(), "platform"))
+    for tid, scope in scopes:
+        creds = load_credentials(session, tid)
+        for e in list_models(session, tid):
+            c = creds.get(e["id"]) or {}
+            out.setdefault(e["id"], {**e, "api_key": c.get("api_key"), "hint": c.get("hint"),
+                                     "scope": "company" if (scope == "company" or me == _platform_id()) else "platform"})
+    return out
+
+
 @contextmanager
 def company_credentials(session: Session):
-    """Make this company's keys visible to the providers for the duration of the block."""
+    """Make this company's keys and model entries visible to the providers for the duration of the block."""
     token = _creds.set(load_credentials(session))
+    mtoken = _models.set(load_models(session))
     try:
         yield
     finally:
+        _models.reset(mtoken)
         _creds.reset(token)
+
+
+def current_models() -> dict[str, dict]:
+    return _models.get()
 
 
 def current(provider: str) -> dict:

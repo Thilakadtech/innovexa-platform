@@ -261,9 +261,13 @@ export interface ProviderInfo {
   key_env: string | null
   default_model: string
   suggested_models: string[]
-  key_source?: "company" | "server" | null
+  key_source?: "company" | "server" | "platform" | null
   key_hint?: string | null
   base_url?: string | null
+  custom?: boolean
+  kind?: "openai" | "gemini" | "anthropic"
+  model?: string | null
+  scope?: "company" | "platform" | null
 }
 
 export interface Meta {

@@ -125,7 +125,7 @@ def run_evaluation(engine, evaluation_id: int, provider: Optional[str] = None, m
                     used_model = p.model()
                     report = p.evaluate(fields)
                 store_report(ev, report, profile)
-                ev.provider, ev.model, ev.status, ev.error = p.name, used_model, "done", note
+                ev.provider, ev.model, ev.status, ev.error = (p.label if p.custom else p.name), used_model, "done", note
             except Exception as exc:
                 log.exception("Evaluation %s failed", evaluation_id)
                 ev.status, ev.error = "failed", f"{type(exc).__name__}: {str(exc)[:500]}"
