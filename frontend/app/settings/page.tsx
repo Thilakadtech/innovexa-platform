@@ -4,6 +4,8 @@ import { useEffect, useState } from "react"
 import { CheckCircle2, CircleDashed } from "lucide-react"
 
 import { CompanyProfileCard } from "@/components/admin/company-profile"
+import { PeopleCard } from "@/components/admin/people"
+import { SetupCard } from "@/components/admin/setup"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { fmtDate, inr } from "@/lib/format"
 
@@ -30,15 +32,19 @@ export default function SettingsPage() {
     <div className="max-w-4xl space-y-6">
       <div>
         <h1 className="text-2xl font-semibold">Admin settings</h1>
-        <p className="text-muted-foreground text-sm">Company context, approval policy, AI model and the audit trail. Every change is versioned and logged.</p>
+        <p className="text-muted-foreground text-sm">Setup, people and roles, company context, approval policy, AI model and the audit trail. Every change is versioned and logged.</p>
       </div>
-      <Tabs defaultValue="company">
+      <Tabs defaultValue="setup">
         <TabsList>
+          <TabsTrigger value="setup">Setup</TabsTrigger>
+          <TabsTrigger value="people">People</TabsTrigger>
           <TabsTrigger value="company">Company profile</TabsTrigger>
           <TabsTrigger value="policy">Approval policy</TabsTrigger>
           <TabsTrigger value="ai">AI model</TabsTrigger>
           <TabsTrigger value="audit">Audit log</TabsTrigger>
         </TabsList>
+        <TabsContent value="setup" className="mt-4"><SetupCard /></TabsContent>
+        <TabsContent value="people" className="mt-4"><PeopleCard /></TabsContent>
         <TabsContent value="company" className="mt-4"><CompanyProfileCard editable /></TabsContent>
         <TabsContent value="policy" className="mt-4"><PolicySettings /></TabsContent>
         <TabsContent value="ai" className="mt-4"><AiSettings /></TabsContent>

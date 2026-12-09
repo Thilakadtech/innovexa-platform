@@ -163,7 +163,7 @@ export function PeopleCard() {
                       <div className="text-muted-foreground mt-0.5 text-[11px]">until {fmtDate(p.invite_expires_at)}</div>}
                   </TableCell>
                   <TableCell className="space-x-1 text-right whitespace-nowrap">
-                    <Button size="sm" variant="ghost" onClick={() => setEditing(p)} disabled={p.id === me && false}>Edit</Button>
+                    <Button size="sm" variant="ghost" onClick={() => setEditing(p)} >Edit</Button>
                     {(p.status === "invited" || p.status === "invite_expired") && (
                       <Button size="sm" variant="ghost" disabled={busy} onClick={() => run(async () => {
                         const r = await apiFetch<{ invite_path: string }>(`/api/tenant/people/${p.id}/invite`, { method: "POST" })

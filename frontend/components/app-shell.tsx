@@ -29,7 +29,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const { user, ready } = useSession()
   const pathname = usePathname()
   const router = useRouter()
-  const isLogin = pathname === "/"
+  const isLogin = pathname === "/" || pathname === "/accept" // public pages: sign-in and invitation
   const [demoMode, setDemoMode] = useState(false)
 
   useEffect(() => {

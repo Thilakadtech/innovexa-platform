@@ -102,3 +102,10 @@ Every business table has `tenant_id`; isolation is enforced on the server for ev
   python -m app.cli set-password --email admin@yourco.example
   ```
 - This is pilot-grade sign-in, not SSO. There is no self-service password reset or MFA yet.
+
+## Company onboarding (Admin settings)
+
+- **Setup** tab: checklist and an explicit **Launch workspace** button. A tenant created with `create-tenant` starts *pending setup*: only its administrators can sign in until launch. Launch needs the company profile and approval policy saved by an administrator (starting values are examples, never confirmations), at least one approver (Department head or Leadership) and one Reviewer.
+- **People** tab: invite people (a one-time link, valid `INVITE_DAYS`=7 days, that you send yourself; Innovexa does not send email yet), change departments and roles, suspend or reactivate. Nobody is deleted; suspension signs the person out everywhere. You cannot remove the last administrator or suspend yourself.
+- Invited people open `/accept?token=...`, choose a password and are signed in.
+- Not built yet: self-service company registration (needs email verification), bulk import, tenant-editable departments, AI-assisted document import, platform-admin console.
