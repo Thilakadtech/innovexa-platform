@@ -165,6 +165,40 @@ def _doc(tag: str, s: dict) -> str:
     return f"<{tag} {attrs}>\n{s.get('text', '')}\n</{tag}>"
 
 
+TRIM_NOTE = "[... shortened to fit this AI model's input limit: {shown} of {total} characters shown]"
+
+
+def fit_documents(idea: dict, max_chars: int) -> tuple[dict, list[dict]]:
+    """A copy of the idea whose document and company-evidence texts together fit in max_chars. Every source keeps
+    its id (so references stay valid); long texts are cut fairly (short ones stay whole) and marked as shortened."""
+    docs = [("_documents", i, d) for i, d in enumerate(idea.get("_documents") or [])] + \
+           [("_company_evidence", i, d) for i, d in enumerate(idea.get("_company_evidence") or [])]
+    lens = [len(d.get("text") or "") for _, _, d in docs]
+    if sum(lens) <= max_chars:
+        return idea, []
+    allow, left, open_ = {}, max(0, max_chars), sorted(range(len(docs)), key=lambda j: lens[j])
+    while open_:  # water-filling: equal share each, short texts give their unused share to the rest
+        share = left // len(open_)
+        j = open_[0]
+        if lens[j] <= share:
+            allow[j] = lens[j]
+            left -= lens[j]
+            open_.pop(0)
+        else:
+            for j in open_:
+                allow[j] = share
+            break
+    out = {**idea, "_documents": [dict(d) for d in idea.get("_documents") or []],
+           "_company_evidence": [dict(d) for d in idea.get("_company_evidence") or []]}
+    trimmed = []
+    for j, (key, i, d) in enumerate(docs):
+        if allow[j] < lens[j]:
+            text = (d.get("text") or "")[:allow[j]]
+            out[key][i]["text"] = text + "\n" + TRIM_NOTE.format(shown=allow[j], total=lens[j])
+            trimmed.append({"id": d["id"], "shown": allow[j], "total": lens[j]})
+    return out, trimmed
+
+
 def user_prompt(idea: dict) -> str:
     fields = {k: v for k, v in idea.items() if v not in (None, "") and not k.startswith("_")}
     iid = fields.get("id", "IDEA")

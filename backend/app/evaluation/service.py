@@ -18,7 +18,7 @@ from ..tenancy import bind_tenant
 from pydantic import ValidationError
 
 from .context import AssessmentContext, ContextError, build_context
-from .providers import PROVIDERS, resolve
+from .providers import PROVIDERS, ProviderError, resolve
 from .schema import AIReport, CriterionRating
 from .validate import has_errors, summary as val_summary, validate_report
 
@@ -178,6 +178,10 @@ def run_evaluation(engine, evaluation_id: int, provider: Optional[str] = None, m
                             log.warning("Evaluation %s attempt %s: %s", evaluation_id, attempt + 1, failure)
                             report = None
                             continue
+                        except ProviderError as exc:  # already plain language (limits, configuration)
+                            failure = f"could not be used: {str(exc)[:400]}"
+                            report = None
+                            break
                         except Exception as exc:  # provider failure (network, quota, auth): no extra retry here
                             failure = f"{type(exc).__name__}: {str(exc)[:200]}"
                             report = None

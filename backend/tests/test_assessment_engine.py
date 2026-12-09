@@ -666,3 +666,96 @@ def test_N_weekly_life_planner_offline_fallback_is_honest(live, techwave):
     assert any(v["who"] == "HR" for v in pv["suggested_validators"])
     assert any(e["kind"] == "employee_claim" and "designed" in e["statement"] for e in pv["evidence"])
     assert set(re.findall(r"IDEA-\d+", json.dumps(rep))) <= {tw}
+
+
+# ------------------------------------------------------------------ O. per-model token limits (Groq free tier)
+
+def _groq_like(monkeypatch, limit, sent, rate_limited=False):
+    """A fake OpenAI-compatible server that, like Groq's free tier, rejects any request larger than its
+    tokens-per-minute limit with HTTP 413 (or rate-limits every request with 429)."""
+    import httpx
+    import openai
+    monkeypatch.setattr(providers, "_LEARNED_BUDGET", {})
+
+    class FakeCompletions:
+        def create(self, **kw):
+            size = sum(len(m["content"]) for m in kw["messages"]) + len(json.dumps(kw.get("response_format") or {}))
+            requested = int(size / 4)
+            sent.append({**kw, "requested": requested})
+            resp = httpx.Response(413, request=httpx.Request("POST", "http://x"))
+            if rate_limited:
+                raise openai.RateLimitError("Rate limit reached for model in organization org_SECRET on requests per day",
+                                            response=httpx.Response(429, request=httpx.Request("POST", "http://x")), body=None)
+            if requested > limit:
+                raise openai.APIStatusError(
+                    f"Error code: 413 - Request too large for model `qwen/qwen3.8-27b` in organization `org_SECRET` "
+                    f"service tier `on_demand` on tokens per minute (TPM): Limit {limit}, Requested {requested}, "
+                    "please reduce your message size and try again.", response=resp, body=None)
+            user = kw["messages"][1]["content"]
+            msg = type("M", (), {"content": good_reply("", user)})
+            return type("R", (), {"choices": [type("C", (), {"message": msg})]})
+
+    class FakeClient:
+        def __init__(self, **kw):
+            self.chat = type("Chat", (), {"completions": FakeCompletions()})()
+    monkeypatch.setattr(openai, "OpenAI", FakeClient)
+    monkeypatch.setenv("OPENAI_API_KEY", "fake")
+    monkeypatch.setenv("OPENAI_MODEL", "qwen/qwen3.8-27b")
+
+
+def test_O_request_over_the_models_token_limit_is_shortened_and_succeeds(client, monkeypatch, techwave):
+    sent = []
+    _groq_like(monkeypatch, 7000, sent)
+    big = ("Step detail for the planner workflow. " * 900)  # ~34K characters of attachment text
+    att = upload(client, TW, big.encode(), "long-guide.txt")
+    tw = submit(client, TW, WLP, [att])
+    client.post(f"/api/ideas/{tw}/evaluate", headers=TW_REV, json={"provider": "openai"})
+    ev = client.get(f"/api/ideas/{tw}", headers=TW_REV).json()["evaluation"]
+    assert ev["provider"] == "openai" and ev["fallback"] is False, ev.get("error")
+    gs = ev["generation_settings"]
+    assert gs["input_budget_tokens"] and gs["shortened_sources"]
+    last = sent[-1]
+    assert last["requested"] <= 7000
+    user = last["messages"][1]["content"]
+    assert "shortened to fit this AI model's input limit" in user
+    doc_id = gs["shortened_sources"][0]["id"]
+    assert doc_id in user and doc_id in permitted(user)  # the document keeps its id, so references stay valid
+    assert gs["shortened_sources"][0]["shown"] > 2000  # calibrated to the provider's count: documents are not dropped
+    # The learned limit sizes the next request correctly first time: no second rejection.
+    n = len(sent)
+    client.post(f"/api/ideas/{tw}/evaluate", headers=TW_REV, json={"provider": "openai"})
+    assert all(s["requested"] <= 7000 for s in sent[n:]) and len(sent) - n == 1
+
+
+def test_O_configured_max_input_tokens_is_used_before_any_rejection(client, monkeypatch, techwave):
+    sent = []
+    _groq_like(monkeypatch, 100_000, sent)
+    monkeypatch.setenv("OPENAI_MAX_INPUT_TOKENS", "3000")
+    att = upload(client, TW, ("Long attachment text. " * 2000).encode(), "long.txt")
+    tw = submit(client, TW, WLP, [att])
+    client.post(f"/api/ideas/{tw}/evaluate", headers=TW_REV, json={"provider": "openai"})
+    ev = client.get(f"/api/ideas/{tw}", headers=TW_REV).json()["evaluation"]
+    assert ev["fallback"] is False and ev["generation_settings"]["input_budget_tokens"] == 3000
+    assert len(sent) == 1 and ev["generation_settings"]["schema_detail"] == "minimal"
+
+
+def test_O_rate_limit_gives_a_plain_message_without_provider_internals(client, monkeypatch, techwave):
+    sent = []
+    _groq_like(monkeypatch, 100_000, sent, rate_limited=True)
+    tw = submit(client, TW, WLP)
+    client.post(f"/api/ideas/{tw}/evaluate", headers=TW_REV, json={"provider": "openai"})
+    ev = client.get(f"/api/ideas/{tw}", headers=TW_REV).json()["evaluation"]
+    assert ev["fallback"] is True and "rate limit reached" in ev["error"] and "org_SECRET" not in ev["error"]
+    assert "This is not a live AI result" in ev["error"]
+
+
+def test_O_fit_documents_keeps_short_texts_whole_and_ids():
+    from app.evaluation.prompt import fit_documents
+    idea = {"_documents": [{"id": "IDEA-1.att-a", "label": "a", "text": "x" * 100},
+                           {"id": "IDEA-1.att-b", "label": "b", "text": "y" * 5000}],
+            "_company_evidence": [{"id": "EVIDENCE.att-c", "label": "c", "text": "z" * 5000}]}
+    out, trimmed = fit_documents(idea, 2100)
+    assert out["_documents"][0]["text"] == "x" * 100
+    assert [t["id"] for t in trimmed] == ["IDEA-1.att-b", "EVIDENCE.att-c"]
+    assert all(t["shown"] == 1000 for t in trimmed)
+    assert idea["_documents"][1]["text"] == "y" * 5000  # the frozen context is not modified

@@ -396,6 +396,7 @@ export interface ProviderInfo {
   custom?: boolean
   kind?: "openai" | "gemini" | "anthropic"
   model?: string | null
+  max_input_tokens?: number | null
   scope?: "company" | "platform" | null
 }
 

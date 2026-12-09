@@ -89,7 +89,7 @@ def _ai_view(session: Session, dp: Optional[str] = None, dm: Optional[str] = Non
                      "base_url": (creds.get(x.name) or {}).get("base_url")} for x in PROVIDERS.values()]
         models = current_models()
         entries = [{**from_entry(e).info(), "kind": e.get("kind") or "openai", "base_url": e.get("base_url"),
-                    "model": e.get("model"), "scope": e.get("scope"), "key_hint": e.get("hint") if e.get("api_key") else None}
+                    "model": e.get("model"), "max_input_tokens": e.get("max_input_tokens"), "scope": e.get("scope"), "key_hint": e.get("hint") if e.get("api_key") else None}
                    for e in models.values()]
         try:
             resolved = resolve(dp).name
@@ -206,6 +206,8 @@ class ModelIn(BaseModel):
     base_url: Optional[str] = Field(default=None, max_length=300)
     model: str = Field(min_length=1, max_length=120)
     api_key: Optional[str] = Field(default=None, max_length=400)  # blank on edit keeps the stored key
+    # Largest request the plan accepts (e.g. Groq free tier: tokens per minute). Blank = learn from the provider.
+    max_input_tokens: Optional[int] = Field(default=None, ge=1500, le=2_000_000)
 
 
 @router.post("/ai/models", status_code=201)
@@ -222,7 +224,8 @@ def add_model(body: ModelIn, user: Actor = Depends(current_user), session: Sessi
     if not key and not (base or "").startswith(LOCAL_PREFIXES):
         raise HTTPException(422, "Enter the API key")
     e = {"id": "m-" + secrets.token_hex(4), "label": body.label.strip(), "kind": body.kind,
-         "base_url": base if body.kind == "openai" else None, "model": body.model.strip()}
+         "base_url": base if body.kind == "openai" else None, "model": body.model.strip(),
+         "max_input_tokens": body.max_input_tokens}
     save_models(session, entries + [e])
     if key:
         save_credential(session, e["id"], key, None)
@@ -242,7 +245,8 @@ def edit_model(model_id: str, body: ModelIn, user: Actor = Depends(current_user)
     if body.kind == "openai" and not base:
         raise HTTPException(422, "Enter the endpoint URL")
     key = _check_key(body.api_key)
-    e.update(label=body.label.strip(), kind=body.kind, base_url=base if body.kind == "openai" else None, model=body.model.strip())
+    e.update(label=body.label.strip(), kind=body.kind, base_url=base if body.kind == "openai" else None, model=body.model.strip(),
+             max_input_tokens=body.max_input_tokens)
     save_models(session, entries)
     if key:
         save_credential(session, model_id, key, None)

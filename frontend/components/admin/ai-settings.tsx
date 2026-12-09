@@ -56,6 +56,7 @@ function ModelDialog({ entry, onClose, onSaved }: { entry: ProviderInfo | "new";
   const [base, setBase] = useState(editing?.base_url ?? "")
   const [model, setModel] = useState(editing?.model ?? "")
   const [key, setKey] = useState("")
+  const [maxIn, setMaxIn] = useState(editing?.max_input_tokens ? String(editing.max_input_tokens) : "")
   const [found, setFound] = useState<string[]>([])
   const [finding, setFinding] = useState("")
   const [busy, setBusy] = useState(false)
@@ -84,7 +85,8 @@ function ModelDialog({ entry, onClose, onSaved }: { entry: ProviderInfo | "new";
     setBusy(true)
     setError("")
     try {
-      const body = JSON.stringify({ label, kind, base_url: kind === "openai" ? base : null, model, api_key: key || null })
+      const body = JSON.stringify({ label, kind, base_url: kind === "openai" ? base : null, model, api_key: key || null,
+        max_input_tokens: maxIn ? Number(maxIn) : null })
       const r = editing
         ? await apiFetch<{ ai: AI }>(`/api/ai/models/${editing.name}`, { method: "PUT", body })
         : await apiFetch<{ ai: AI }>("/api/ai/models", { method: "POST", body })
@@ -144,6 +146,10 @@ function ModelDialog({ entry, onClose, onSaved }: { entry: ProviderInfo | "new";
               <datalist id="m-found">{found.map((m) => <option key={m} value={m} />)}</datalist>
               {finding && finding !== "busy" && <p className="text-muted-foreground text-xs">{finding}</p>}
             </div>
+            <div className="space-y-1.5"><Label htmlFor="m-max">Max input tokens (optional)</Label>
+              <Input id="m-max" type="number" min={1500} step={500} inputMode="numeric" value={maxIn}
+                onChange={(e) => setMaxIn(e.target.value)} placeholder="Leave blank to detect automatically" />
+              <p className="text-muted-foreground text-xs">For plans with a small per-minute limit (Groq&apos;s free tier allows about 6,000 to 8,000). Long attachments are shortened to fit.</p></div>
             {error && <p role="alert" className="text-destructive text-sm">{error}</p>}
             <DialogFooter>
               {!editing && <Button type="button" variant="ghost" onClick={() => setStep("pick")}>Back</Button>}

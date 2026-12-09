@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from typing import Optional
 
 from ..config import AI_MAX_RETRIES, AI_TIMEOUT_SECONDS
-from .prompt import system_prompt, user_prompt
+from .prompt import fit_documents, system_prompt, user_prompt
 from .schema import AIReport, AssessmentV5
 
 # Low-variance generation (assessment engine v2). Exact determinism across provider or model versions is not
@@ -41,7 +41,43 @@ def parse_output(text: str, schema):
 
 
 class ProviderError(RuntimeError):
-    pass
+    """A provider failure whose message is already plain language for the person reading it."""
+
+
+class InputTooLarge(ProviderError):
+    def __init__(self, message: str, limit: Optional[int] = None, requested: Optional[int] = None):
+        super().__init__(message)
+        self.limit, self.requested = limit, requested
+
+
+# Token budgets. Some plans (e.g. Groq's free tier, ~6-8K tokens per minute) reject a request larger than the
+# per-minute limit. A model entry can set max_input_tokens; when a provider reports its limit, the budget is
+# learned for the rest of the process so the next request is sized correctly first time.
+CHARS_PER_TOKEN = 3.2  # conservative: English prose is ~4 characters per token, JSON less
+_LEARNED_BUDGET: dict[tuple[str, str], int] = {}
+
+
+def tokens(text: str) -> int:
+    return int(len(text) / CHARS_PER_TOKEN) + 1
+
+
+def _strip(o, keys):
+    if isinstance(o, dict):
+        return {k: _strip(v, keys) for k, v in o.items() if k not in keys}
+    if isinstance(o, list):
+        return [_strip(x, keys) for x in o]
+    return o
+
+
+def schema_text(schema, detail: str = "full") -> str:
+    """The JSON Schema as compact text for prompts: titles dropped; descriptions too when detail="minimal"."""
+    keys = {"title"} if detail == "full" else {"title", "description"}
+    return json.dumps(_strip(schema.model_json_schema(), keys), separators=(",", ":"), ensure_ascii=False)
+
+
+def _limit_from(msg: str) -> tuple[Optional[int], Optional[int]]:
+    m = re.search(r"Limit\s*:?\s*(\d+)[^0-9]+Requested\s*:?\s*(\d+)", msg or "", flags=re.I)
+    return (int(m.group(1)), int(m.group(2))) if m else (None, None)
 
 
 @dataclass
@@ -85,17 +121,89 @@ class Provider:
             raise ProviderError(f"No model set for {self.label}: set {self.model_env} or choose one")
         return self._evaluate(idea, m, settings if settings is not None else {})
 
+    schema_in_prompt = False  # True where the JSON Schema is sent as prompt text (OpenAI-compatible servers)
+
+    def configured_max_input_tokens(self) -> Optional[int]:
+        v = os.getenv(f"{self.name.upper()}_MAX_INPUT_TOKENS")
+        return int(v) if v and v.isdigit() else None
+
+    def input_budget(self, model: str) -> Optional[int]:
+        """Input token budget: the smaller of the configured value and one learned from a provider's error."""
+        vals = [v for v in (self.configured_max_input_tokens(), _LEARNED_BUDGET.get((self.name, model))) if v]
+        return min(vals) if vals else None
+
+    def _learn(self, model: str, exc: InputTooLarge, used: int) -> bool:
+        """After a too-large rejection: lower the budget. False if it cannot get smaller in a useful way."""
+        if exc.limit and exc.requested:
+            # The provider counted `requested` tokens for what we estimated as `used`: calibrate to its tokenizer.
+            new = int(used * exc.limit / exc.requested * 0.85)
+        else:
+            new = int(min(exc.limit * 0.8 if exc.limit else used * 0.7, used * 0.8))
+        if new < 1500:
+            return False
+        _LEARNED_BUDGET[(self.name, model)] = new
+        return True
+
+    def build_assessment_prompts(self, idea: dict, budget: Optional[int], settings: dict) -> tuple[str, str]:
+        """System and user prompts, sized to the budget: the schema text gets shorter first, then the attached
+        documents and company evidence are shortened. Source ids are kept so references stay valid."""
+        system = system_prompt(idea.get("_profile"))
+        detail = "full"
+        base_user = user_prompt({**idea, "_documents": [{**d, "text": ""} for d in idea.get("_documents") or []],
+                                 "_company_evidence": [{**d, "text": ""} for d in idea.get("_company_evidence") or []]})
+        if budget:
+            def fixed(det):
+                return tokens(system) + tokens(base_user) + (tokens(schema_text(AssessmentV5, det))
+                                                            if self.schema_in_prompt else 0)
+            if fixed("full") > budget * 0.6:
+                detail = "minimal"
+            room = max(0, int((budget - fixed(detail) - 50) * CHARS_PER_TOKEN))
+            idea, trimmed = fit_documents(idea, room)
+            settings.update(input_budget_tokens=budget, schema_detail=detail)
+            if trimmed:
+                settings["shortened_sources"] = trimmed
+        settings["schema_detail"] = detail
+        user = user_prompt(idea)
+        settings["estimated_input_tokens"] = tokens(system) + tokens(user) + (
+            tokens(schema_text(AssessmentV5, detail)) if self.schema_in_prompt else 0)
+        return system, user
+
     def _evaluate(self, idea: dict, model: str, settings: dict) -> AIReport:
-        return self._generate(system_prompt(idea.get("_profile")), user_prompt(idea), AssessmentV5, model, settings)
+        for _ in range(3):
+            system, user = self.build_assessment_prompts(idea, self.input_budget(model), settings)
+            try:
+                return self._generate(system, user, AssessmentV5, model, settings)
+            except InputTooLarge as exc:
+                if not self._learn(model, exc, settings["estimated_input_tokens"]):
+                    raise
+        raise InputTooLarge(f"{self.label} kept rejecting the request as too large, even after shortening the "
+                            "attached documents. Choose a model with a higher limit or upgrade the plan.")
 
     def generate(self, system: str, user: str, schema, model: Optional[str] = None):
-        """Structured output for any pydantic schema (used for document summaries)."""
+        """Structured output for any pydantic schema (used for document summaries). Long input text is cut to
+        the model's input budget, if one is known."""
         if not self.configured():
             raise ProviderError(f"{self.label} is not configured")
         m = self.model(model)
         if not m:
             raise ProviderError(f"No model set for {self.label}")
-        return self._generate(system, user, schema, m, {})
+        for _ in range(3):
+            settings: dict = {"schema_detail": "full"}
+            budget = self.input_budget(m)
+            u = user
+            if budget:
+                extra = tokens(schema_text(schema)) if self.schema_in_prompt else 0
+                room = int((budget - tokens(system) - extra - 50) * CHARS_PER_TOKEN)
+                if len(u) > room:
+                    u = u[:max(0, room)] + "\n[... shortened to fit this AI model's input limit]"
+            settings["estimated_input_tokens"] = tokens(system) + tokens(u)
+            try:
+                return self._generate(system, u, schema, m, settings)
+            except InputTooLarge as exc:
+                if not self._learn(m, exc, settings["estimated_input_tokens"]):
+                    raise
+        raise InputTooLarge(f"{self.label} kept rejecting the request as too large. Choose a model with a "
+                            "higher limit or upgrade the plan.")
 
     def _generate(self, system: str, user: str, schema, model: str, settings: dict):  # pragma: no cover
         raise NotImplementedError
@@ -170,37 +278,62 @@ class OpenAICompatibleProvider(Provider):
         from ..secrets_store import current
         return current(self.name).get("base_url") or os.getenv("OPENAI_BASE_URL") or None
 
+    schema_in_prompt = True
+
     def _generate(self, system: str, user: str, schema, model: str, settings: dict):
         import openai
 
         client = openai.OpenAI(api_key=self.api_key(), base_url=self.base_url(),
                                timeout=AI_TIMEOUT_SECONDS, max_retries=AI_MAX_RETRIES)
-        messages = [
-            {"role": "system", "content": system + "\n\nReturn JSON matching this JSON Schema:\n"
-             + json.dumps(schema.model_json_schema())},
-            {"role": "user", "content": user},
-        ]
+        detail = settings.get("schema_detail", "full")
+        with_schema = system + "\n\nReturn JSON matching this JSON Schema:\n" + schema_text(schema, detail)
         # Most constrained first. OpenAI-compatible servers differ (Groq, OpenRouter, Ollama, vLLM...): a server
         # that rejects a parameter gets the next, looser request. What was used is recorded in `settings`.
+        # With json_schema the schema travels in response_format, so it is not repeated in the prompt (it would
+        # double the input size, which matters on plans with small per-minute token limits).
         ladder = [
-            ("json_schema", {"temperature": TEMPERATURE, "seed": SEED, "response_format": {
-                "type": "json_schema", "json_schema": {"name": schema.__name__, "schema": schema.model_json_schema()}}}),
-            ("json_object", {"temperature": TEMPERATURE, "seed": SEED, "response_format": {"type": "json_object"}}),
-            ("json_object", {"temperature": TEMPERATURE, "response_format": {"type": "json_object"}}),
-            ("prompt_only", {"temperature": TEMPERATURE}),
-            ("prompt_only", {}),
+            ("json_schema", system + "\n\nReturn only the JSON object defined by the response schema.",
+             {"temperature": TEMPERATURE, "seed": SEED, "response_format": {
+                 "type": "json_schema", "json_schema": {"name": schema.__name__, "schema": json.loads(schema_text(schema, detail))}}}),
+            ("json_object", with_schema, {"temperature": TEMPERATURE, "seed": SEED, "response_format": {"type": "json_object"}}),
+            ("json_object", with_schema, {"temperature": TEMPERATURE, "response_format": {"type": "json_object"}}),
+            ("prompt_only", with_schema, {"temperature": TEMPERATURE}),
+            ("prompt_only", with_schema, {}),
         ]
         last: Exception | None = None
-        for mode, extra in ladder:
+        for mode, sys_text, extra in ladder:
+            messages = [{"role": "system", "content": sys_text}, {"role": "user", "content": user}]
             try:
                 resp = client.chat.completions.create(model=model, messages=messages, **extra)
-            except openai.BadRequestError as exc:  # parameter not supported by this server or model
-                last = exc
-                continue
+            except openai.APIStatusError as exc:
+                self._raise_if_limit(exc, model)
+                if isinstance(exc, openai.BadRequestError):  # parameter not supported by this server or model
+                    last = exc
+                    continue
+                raise
             settings.update(output=mode, temperature=extra.get("temperature", "provider default"),
                             seed=extra.get("seed"))
             return parse_output(resp.choices[0].message.content, schema)
         raise ProviderError(f"The model rejected every request format: {last}")
+
+    def _raise_if_limit(self, exc, model: str) -> None:
+        """Turn size and rate-limit rejections into plain messages (never echoing org ids from the provider)."""
+        msg = str(getattr(exc, "message", "") or exc)
+        low = msg.lower()
+        limit, requested = _limit_from(msg)
+        too_large = (exc.status_code == 413 or "request too large" in low or "context_length_exceeded" in low
+                     or "maximum context length" in low or "reduce the length" in low)
+        if too_large:
+            size = (f" (this request was about {requested:,} tokens; the limit is {limit:,})"
+                    if limit and requested else "")
+            raise InputTooLarge(f"The request is larger than {self.label} ({model}) accepts on your plan{size}. "
+                                "Innovexa shortens attached documents to fit; if this persists, set a lower "
+                                "'Max input tokens' for this model, choose a model with a higher limit, or "
+                                "upgrade the plan.", limit, requested) from exc
+        if exc.status_code == 429:
+            raise ProviderError(f"{self.label} ({model}) rate limit reached: your plan allows only a limited number "
+                                "of tokens or requests per minute (or per day). Wait a minute and re-evaluate, "
+                                "or choose a model with a higher limit.") from exc
 
 
 class OfflineProvider(Provider):
@@ -245,6 +378,7 @@ def from_entry(e: dict) -> Provider:
         "key_source": key_source,
         "base_url": lambda self: e.get("base_url") or None,
         "model": lambda self, override=None: override or e.get("model") or "",
+        "configured_max_input_tokens": lambda self: e.get("max_input_tokens") or None,
     })
     p = cls(e["id"], e.get("label") or e["id"], "entry", "", e.get("model") or "", [e["model"]] if e.get("model") else [])
     p.custom = True
