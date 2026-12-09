@@ -174,6 +174,7 @@ def _demo_review(session: Session, idea: Idea, t) -> None:
     depts, inv, risk, sens = DEMO_ROUTING[idea.id]
     idea.participating_departments, idea.investment_inr, idea.risk_level, idea.sensitive_data = depts, inv, risk, sens
     idea.routing_confirmed_by, idea.routing_confirmed_at, idea.reviewer = TRIAGE, t + timedelta(days=1), TRIAGE
+    idea.route_policy_version = active_policy(session).version  # routed under the policy in force (D-03)
     route = compute_route(session, idea)
     t1, t2, t3 = t + timedelta(days=1), t + timedelta(days=4), t + timedelta(days=6)
     session.add(HistoryEvent(idea_id=idea.id, revision=1, kind="routing", actor=TRIAGE, actor_id="u-anita",

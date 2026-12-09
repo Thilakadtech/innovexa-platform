@@ -7,9 +7,14 @@ Precedence, top-down:
   4. Investment above threshold -> leadership.
   5. Otherwise (single department, low/medium risk, at or below threshold) -> that department's head.
 
-The route is always computed live from the ACTIVE policy for ideas that are not yet
-decided, so changing the threshold re-routes pending ideas. A decision stores the
-policy version and route it was made under, so history is never rewritten.
+Decision D-03 (explicit re-routing): once a reviewer confirms routing, the idea is pinned to the
+policy version in force at that moment. A later policy change does NOT silently re-route it; the
+idea is flagged "route outdated" and a reviewer re-routes it explicitly (audited, old and new route
+recorded). Ideas not yet routed follow the active policy. A decision stores the policy version
+and route it was made under, so history is never rewritten.
+
+A policy that no administrator has confirmed (the seeded example in a real tenant) puts every route
+on hold: missing routing inputs block approval instead of falling back to a global default.
 """
 from __future__ import annotations
 
@@ -41,10 +46,23 @@ def inr(v: float) -> str:
     return "INR " + f"{v:,.0f}"
 
 
+def policy_version(session: Session, version: int) -> Optional[ApprovalPolicy]:
+    return session.exec(select(ApprovalPolicy).where(ApprovalPolicy.version == version)).first()
+
+
+def policy_confirmed(session: Session, p: ApprovalPolicy) -> bool:
+    from .company import is_demo_tenant
+    return p.created_by != "system" or is_demo_tenant(session)
+
+
 def compute_route(session: Session, idea: Idea, policy: Optional[ApprovalPolicy] = None) -> dict:
-    p = policy or active_policy(session)
+    active = active_policy(session)
+    pinned = policy_version(session, idea.route_policy_version) if idea.route_policy_version and not policy else None
+    p = policy or pinned or active
     depts = list(idea.participating_departments or [])
     missing = []
+    if not policy_confirmed(session, p):
+        missing.append("an approval policy confirmed by an administrator")
     if idea.investment_inr is None:
         missing.append("confirmed investment (INR, 0 is valid)")
     if idea.risk_level not in RISK_LEVELS:
@@ -54,6 +72,7 @@ def compute_route(session: Session, idea: Idea, policy: Optional[ApprovalPolicy]
     if not depts:
         missing.append("participating departments (scope)")
     out = {"policy_version": p.version, "threshold_inr": p.threshold_inr, "missing": missing,
+           "active_policy_version": active.version, "route_outdated": p.version != active.version,
            "reasons": [], "sme_required": False, "required_departments": depts,
            "approver_roles": [], "approver_department": None}
     if missing:
@@ -84,6 +103,9 @@ def compute_route(session: Session, idea: Idea, policy: Optional[ApprovalPolicy]
         out["reasons"].append(f"Single department, {idea.risk_level} risk, investment {inr(idea.investment_inr)} "
                               f"at or below {inr(p.threshold_inr)}: delegated to the {depts[0]} department head.")
     out["next_action"] = "Collect the required reviews, then move to Decision Pending."
+    if out["route_outdated"]:
+        out["reasons"].append(f"Routed under policy v{p.version}; policy v{active.version} is now active. "
+                              "A reviewer can re-route explicitly; until then this route stands.")
     return out
 
 

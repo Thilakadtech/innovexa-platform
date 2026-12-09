@@ -107,3 +107,21 @@ def test_launch_requires_confirmed_setup(newco):
     assert s["ready"], s["checks"]
     assert newco.post("/api/tenant/launch").json()["status"] == "active"
     assert newco.post("/api/tenant/launch").status_code == 409
+
+
+def test_unconfirmed_policy_puts_routes_on_hold(newco):
+    """A real tenant's seeded policy is only an example: approvals are blocked until an admin saves one."""
+    from app.db import engine
+    from app.models import Idea
+    from app.policy import compute_route
+    from app.tenancy import bind_tenant
+    with Session(engine) as s:
+        bind_tenant(s, "t-new")
+        idea = Idea(id="IDEA-900", title="t", department="Dev", description="d", expected_impact="e", submitter="x",
+                    participating_departments=["Dev"], investment_inr=0, risk_level="low", sensitive_data=False)
+        r = compute_route(s, idea)
+        assert r["route"] == "hold" and "confirmed by an administrator" in r["next_action"]
+    newco.put("/api/policy", json={"threshold_inr": 100000, "note": "Confirmed"})
+    with Session(engine) as s:
+        bind_tenant(s, "t-new")
+        assert compute_route(s, idea)["route"] == "department_head"

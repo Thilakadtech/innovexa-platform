@@ -132,3 +132,7 @@ class IdeaSummary(BaseModel):
     clarity: Optional[str] = None
     route: Optional[str] = None
     my_action: Optional[str] = None  # triage | review | decide | revise | None
+
+
+class RerouteIn(BaseModel):
+    reason: str = Field(min_length=3, max_length=1000)

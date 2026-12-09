@@ -211,6 +211,8 @@ export interface Route {
   required_departments: string[]
   approver_department: string | null
   next_action: string
+  active_policy_version?: number
+  route_outdated?: boolean
 }
 
 export interface Decision {

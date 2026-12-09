@@ -23,7 +23,7 @@ import type { HistoryEvent, Meta } from "@/lib/types"
 interface PolicyView {
   active: { version: number; threshold_inr: number; note: string | null; created_by: string; created_at: string }
   versions: { version: number; threshold_inr: number; note: string | null; created_by: string; created_at: string }[]
-  pending_routes: { idea_id: string; status: string; route: string; label: string; policy_version: number }[]
+  pending_routes: { idea_id: string; status: string; route: string; label: string; policy_version: number; route_outdated?: boolean }[]
   decisions: { idea_id: string; outcome: string; policy_version: number; route: string; actor: string; at: string }[]
 }
 
@@ -70,7 +70,7 @@ function PolicySettings() {
       const v = await apiFetch<PolicyView>("/api/policy", { method: "PUT", body: JSON.stringify({ threshold_inr: Number(threshold), note: note || null }) })
       load(v)
       setNote("")
-      setMsg(`Policy v${v.active.version} is active. Pending ideas were re-routed; past decisions keep their version.`)
+      setMsg(`Policy v${v.active.version} is active. Ideas not yet routed follow it. Routed ideas keep their route until a reviewer re-routes them; past decisions keep their version.`)
     } catch (e) {
       setError((e as Error).message)
     }
@@ -106,7 +106,7 @@ function PolicySettings() {
               <TableHeader><TableRow><TableHead>Idea</TableHead><TableHead>Status</TableHead><TableHead>Route</TableHead></TableRow></TableHeader>
               <TableBody>{view.pending_routes.map((r) => (
                 <TableRow key={r.idea_id}><TableCell className="font-mono text-xs">{r.idea_id}</TableCell><TableCell className="text-xs">{r.status}</TableCell>
-                  <TableCell className="text-xs">{r.label} <span className="text-muted-foreground">(v{r.policy_version})</span></TableCell></TableRow>
+                  <TableCell className="text-xs">{r.label} <span className="text-muted-foreground">(v{r.policy_version})</span>{r.route_outdated && <Badge variant="outline" className="ml-1 border-amber-200 bg-amber-50 text-[10px] text-amber-800">re-route needed</Badge>}</TableCell></TableRow>
               ))}</TableBody>
             </Table>
           </CardContent>

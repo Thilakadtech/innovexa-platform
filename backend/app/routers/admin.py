@@ -87,7 +87,8 @@ def _policy_view(session: Session) -> dict:
         "active": versions[0] if versions else active_policy(session),
         "versions": versions,
         "pending_routes": [{"idea_id": i.id, "status": i.status, **{k: v for k, v in compute_route(session, i).items()
-                                                                     if k in ("route", "label", "policy_version")}}
+                                                                     if k in ("route", "label", "policy_version",
+                                                                              "route_outdated")}}
                            for i in pending if i.visibility != "sensitive"],
         "decisions": [{"idea_id": d.idea_id, "outcome": d.outcome, "policy_version": d.policy_version,
                        "route": d.route, "actor": d.actor_name, "at": d.created_at}
@@ -102,7 +103,8 @@ def get_policy(user: Actor = Depends(current_user), session: Session = Depends(g
 
 @router.put("/policy")
 def update_policy(body: PolicyIn, user: Actor = Depends(current_user), session: Session = Depends(get_session)):
-    """New immutable policy version. Pending ideas re-route automatically; past decisions keep theirs."""
+    """New immutable policy version. Ideas already routed keep their route until a reviewer re-routes
+    them explicitly (D-03); ideas not yet routed follow the new version; past decisions keep theirs."""
     require(user, Role.ADM, action="change the approval policy")
     cur = active_policy(session)
     p = ApprovalPolicy(version=cur.version + 1, threshold_inr=body.threshold_inr, note=body.note, created_by=user.name)

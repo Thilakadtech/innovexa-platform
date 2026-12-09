@@ -187,12 +187,18 @@ def test_t09_threshold_change_reroutes_pending_only(client):
     assert client.put("/api/policy", headers=MGR, json={"threshold_inr": 20000}).status_code == 403
     p = client.put("/api/policy", headers=ADMIN, json={"threshold_inr": 20000, "note": "Tighter POC budget"}).json()
     assert p["active"]["version"] == 2 and len(p["versions"]) == 2
+    # D-03: a routed idea is not silently re-routed; it is flagged until a reviewer re-routes it
     r = client.get("/api/ideas/IDEA-008", headers=MGR).json()["route"]
-    assert r["route"] == "leadership" and r["policy_version"] == 2
+    assert r["route"] == "department_head" and r["policy_version"] == 1 and r["route_outdated"]
+    assert client.post("/api/ideas/IDEA-008/reroute", headers=EMP, json={"reason": "x" * 5}).status_code in (403, 404)
+    r = client.post("/api/ideas/IDEA-008/reroute", headers=MGR, json={"reason": "Policy v2 applies"}).json()["route"]
+    assert r["route"] == "leadership" and r["policy_version"] == 2 and not r["route_outdated"]
+    assert client.post("/api/ideas/IDEA-008/reroute", headers=MGR, json={"reason": "again"}).status_code == 409
     dec = client.get("/api/ideas/IDEA-006", headers=MGR).json()["decisions"][-1]
     assert dec["policy_version"] == 1 and dec["route"] == "department_head"  # history unchanged
     log = client.get("/api/audit", headers=ADMIN).json()
-    assert log[0]["kind"] == "policy_changed" and "v2" in log[0]["note"]
+    assert log[0]["kind"] == "routing" and "Re-routed from policy v1" in log[0]["note"]
+    assert any(e["kind"] == "policy_changed" and "v2" in e["note"] for e in log)
     assert client.get("/api/audit", headers=EMP).status_code == 403
 
 

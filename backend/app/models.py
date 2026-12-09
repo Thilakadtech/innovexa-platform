@@ -94,6 +94,7 @@ class User(SQLModel, table=True):
 
 class Idea(SQLModel, table=True):
     tenant_id: Optional[str] = Field(default=None, index=True, nullable=False)  # owning tenant (company)
+    route_policy_version: Optional[int] = None  # policy version the route was confirmed under (D-03: changes only by explicit re-route)
     id: str = Field(primary_key=True)  # IDEA-001
     title: str
     department: str

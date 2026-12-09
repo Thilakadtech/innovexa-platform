@@ -18,7 +18,39 @@ import { RECOMMENDATION_LABELS, fmtDate, inr } from "@/lib/format"
 import type { IdeaDetail, Meta, Review } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
-/** Approval route under the active policy, plus what still blocks a decision. */
+/** D-03: a routed idea keeps its route when the policy changes, until a reviewer re-routes it with a reason. */
+function RerouteNotice({ detail, onChanged }: { detail: IdeaDetail; onChanged: (d: IdeaDetail) => void }) {
+  const r = detail.route!
+  const [reason, setReason] = useState("")
+  const [error, setError] = useState("")
+  const [busy, setBusy] = useState(false)
+  return (
+    <Alert className="border-amber-200 bg-amber-50">
+      <AlertTriangle />
+      <AlertTitle>Routed under policy v{r.policy_version}; v{r.active_policy_version} is now active</AlertTitle>
+      <AlertDescription className="space-y-2">
+        <p>This route still applies. A reviewer can move the idea to the current policy; the change is logged.</p>
+        {detail.can_route && (
+          <div className="flex flex-wrap gap-2">
+            <Input className="h-8 max-w-sm bg-white" placeholder="Reason for re-routing" value={reason}
+              onChange={(e) => setReason(e.target.value)} />
+            <Button size="sm" disabled={busy || reason.trim().length < 3} onClick={async () => {
+              setBusy(true); setError("")
+              try {
+                onChanged(await apiFetch<IdeaDetail>(`/api/ideas/${detail.idea.id}/reroute`, {
+                  method: "POST", body: JSON.stringify({ reason }) }))
+              } catch (e) { setError(e instanceof Error ? e.message : "Re-route failed") }
+              finally { setBusy(false) }
+            }}>Re-route to v{r.active_policy_version}</Button>
+          </div>
+        )}
+        {error && <p className="text-destructive text-xs">{error}</p>}
+      </AlertDescription>
+    </Alert>
+  )
+}
+
+/** Approval route under the policy version it was confirmed under, plus what still blocks a decision. */
 export function RouteCard({ detail, onChanged }: { detail: IdeaDetail; onChanged: (d: IdeaDetail) => void }) {
   const r = detail.route
   if (!r) return null
@@ -36,6 +68,7 @@ export function RouteCard({ detail, onChanged }: { detail: IdeaDetail; onChanged
           {r.sme_required && <Badge variant="outline">SME review required</Badge>}
         </div>
         <ul className="text-muted-foreground list-disc space-y-1 pl-5 text-xs">{r.reasons.map((x) => <li key={x}>{x}</li>)}</ul>
+        {r.route_outdated && <RerouteNotice detail={detail} onChanged={onChanged} />}
         {i.participating_departments?.length ? (
           <dl className="grid grid-cols-[110px_1fr] gap-y-1 text-xs">
             <dt className="text-muted-foreground">Departments</dt><dd>{i.participating_departments.join(", ")}{i.company_wide ? " (company-wide)" : ""}</dd>

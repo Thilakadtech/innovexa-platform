@@ -15,7 +15,7 @@ from ..evaluation.service import create_pending, run_evaluation
 from ..models import (AppSetting, Comment, Decision, Evaluation, HistoryEvent, Idea, IdeaRevision, ReviewAssignment,
                       Role, Status, User, utcnow)
 from ..policy import compute_route, review_readiness
-from ..schemas import CommentIn, EvaluateIn, IdeaIn, IdeaRevise, IdeaSummary, ReviewIn, RoutingIn, TransitionIn
+from ..schemas import CommentIn, EvaluateIn, IdeaIn, IdeaRevise, IdeaSummary, RerouteIn, ReviewIn, RoutingIn, TransitionIn
 from ..workflow import DECISIONS, REASON_REQUIRED, actions, check, check_code
 
 router = APIRouter(prefix="/api")
@@ -292,6 +292,8 @@ def set_routing(idea_id: str, body: RoutingIn, user: Actor = Depends(current_use
     idea.routing_confirmed_by, idea.routing_confirmed_at, idea.updated_at = user.name, utcnow(), utcnow()
     if not idea.reviewer:
         idea.reviewer = user.name
+    from ..policy import active_policy
+    idea.route_policy_version = active_policy(session).version  # pin (D-03)
     session.add(idea)
     route = compute_route(session, idea)
     rows = assignments(session, idea_id)
@@ -318,6 +320,33 @@ def set_routing(idea_id: str, body: RoutingIn, user: Actor = Depends(current_use
                f"SME: {', '.join(areas) or 'none'}; investment {inv}; risk {idea.risk_level or 'not confirmed'}; "
                f"sensitive data {idea.sensitive_data}. Route: {route['label']} (policy v{route['policy_version']})."
                + (f" Note: {body.note}" if body.note else ""))
+    session.commit()
+    return detail(idea_id, user, session)
+
+
+@router.post("/ideas/{idea_id}/reroute")
+def reroute(idea_id: str, body: RerouteIn, user: Actor = Depends(current_user), session: Session = Depends(get_session)):
+    """Decision D-03: move a routed idea onto the active policy version, explicitly and with a reason.
+    Old and new route are written to the audit trail; earlier decisions keep their versions."""
+    from ..policy import active_policy
+    idea = get_idea(session, idea_id, user)
+    if not user.has(Role.REV):
+        raise HTTPException(403, "Only a reviewer can re-route an idea")
+    if is_submitter(user, idea):
+        raise HTTPException(403, "You cannot re-route your own idea")
+    if idea.status not in (Status.SUBMITTED, Status.UNDER_REVIEW, Status.DECISION_PENDING, Status.PARKED):
+        raise HTTPException(409, f"An idea that is {idea.status} cannot be re-routed")
+    old = compute_route(session, idea)
+    active = active_policy(session)
+    if not old["route_outdated"]:
+        raise HTTPException(409, f"Already routed under the active policy v{active.version}")
+    idea.route_policy_version, idea.updated_at = active.version, utcnow()
+    session.add(idea)
+    new = compute_route(session, idea)
+    grant_routed(session, idea, new)
+    audit(session, "routing", user.name, actor_id=user.id, idea_id=idea_id, revision=idea.revision,
+          note=f"Re-routed from policy v{old['policy_version']} ({old['label']}) to v{new['policy_version']} "
+               f"({new['label']}). Reason: {body.reason}")
     session.commit()
     return detail(idea_id, user, session)
 
