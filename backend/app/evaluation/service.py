@@ -8,7 +8,7 @@ from typing import Optional
 from sqlmodel import Session
 
 from ..company import active_profile, as_dict, priorities, reference_pattern
-from ..config import AI_FALLBACK_TO_OFFLINE, CRITERIA, DEPARTMENTS, IDEA_TYPE_KEYS, PROMPT_VERSION, RUBRIC_VERSION
+from ..config import AI_ACTOR, AI_FALLBACK_TO_OFFLINE, CRITERIA, DEPARTMENTS, IDEA_TYPE_KEYS, PROMPT_VERSION, RUBRIC_VERSION
 from ..models import Evaluation, HistoryEvent, Idea, utcnow
 from .providers import PROVIDERS, resolve
 from .schema import AIReport
@@ -116,8 +116,26 @@ def run_evaluation(engine, evaluation_id: int, provider: Optional[str] = None, m
         ev.completed_at = utcnow()
         session.add(ev)
         session.add(HistoryEvent(
-            idea_id=idea.id, revision=ev.revision, kind="evaluated", actor="IdeaLoop AI",
+            idea_id=idea.id, revision=ev.revision, kind="evaluated", actor=AI_ACTOR,
             note=(score_note(ev) if ev.status == "done"
                   else f"AI unavailable: {ev.error}. The idea is saved; retry or continue with manual review."),
         ))
         session.commit()
+
+
+def sweep_stale_pending(session: Session, minutes: int) -> int:
+    """Background jobs run in-process, so a restart can leave evaluations 'pending' forever.
+    On startup, mark old pending ones failed (with a history note) so users can retry them."""
+    from datetime import timedelta
+    from sqlmodel import select
+    cutoff = utcnow() - timedelta(minutes=minutes)
+    stale = [ev for ev in session.exec(select(Evaluation).where(Evaluation.status == "pending")).all()
+             if ev.created_at and ev.created_at.replace(tzinfo=None) < cutoff.replace(tzinfo=None)]
+    for ev in stale:
+        ev.status, ev.error, ev.completed_at = "failed", "Interrupted (server restarted before the AI finished)", utcnow()
+        session.add(ev)
+        session.add(HistoryEvent(idea_id=ev.idea_id, revision=ev.revision, kind="evaluated", actor=AI_ACTOR,
+                                 note="AI evaluation was interrupted by a restart. Retry it, or continue with manual review."))
+    if stale:
+        session.commit()
+    return len(stale)

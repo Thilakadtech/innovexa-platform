@@ -1,4 +1,4 @@
-"""IdeaLoop AI backend: one FastAPI app (modular monolith).
+"""Innovexa backend: one FastAPI app (modular monolith).
 
 Feature packages written alongside the core (backend/overlap, backend/delivery) are
 mounted here if present, sharing the same database engine, session and identity.
@@ -13,13 +13,13 @@ from sqlmodel import Session
 
 from .audit import audit
 from .auth import Actor, current_user, hidden_idea_ids
-from .config import CORS_ORIGINS, SEED_MODE
+from .config import AI_STALE_PENDING_MINUTES, APP_NAME, CORS_ORIGINS, DEMO_MODE, SEED_MODE
 from .db import create_db, engine, get_session
 from .models import Role
 from .routers import admin, ideas
 from .seed import seed
 
-log = logging.getLogger("idealoop")
+log = logging.getLogger("innovexa")
 loaded: dict = {}
 
 
@@ -45,10 +45,15 @@ async def lifespan(_app: FastAPI):
                 loaded["delivery"].seed(s)
             if "overlap" in loaded:
                 seed_demo_links(s)
+        from .evaluation.service import sweep_stale_pending
+        if n := sweep_stale_pending(s, AI_STALE_PENDING_MINUTES):
+            log.warning("Marked %s interrupted AI evaluation(s) as failed", n)
+    if DEMO_MODE:
+        log.warning("DEMO_MODE is on: identities come from the X-User-Id header and are NOT authenticated.")
     yield
 
 
-app = FastAPI(title="IdeaLoop AI", version="0.2.0", lifespan=lifespan)
+app = FastAPI(title=APP_NAME, version="0.3.0", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=CORS_ORIGINS, allow_credentials=True,
                    allow_methods=["*"], allow_headers=["*"])
 app.include_router(admin.router)
@@ -125,4 +130,4 @@ for pkg, prefix in FEATURES:
 
 @app.get("/api/health")
 def health():
-    return {"ok": True, "version": app.version, "features": sorted(loaded)}
+    return {"ok": True, "name": APP_NAME, "version": app.version, "demo_mode": DEMO_MODE, "features": sorted(loaded)}

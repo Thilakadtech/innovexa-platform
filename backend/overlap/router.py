@@ -5,11 +5,9 @@ The main app must override `get_session`:
 """
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Iterator, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
-from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 from sqlmodel import Session
 
@@ -95,7 +93,7 @@ def _run(fn, *a, **kw):
 
 
 @router.get("/config")
-def config(session: Session = Depends(get_session)):
+def config(session: Session = Depends(get_session), viewer: Viewer = Depends(get_viewer)):
     s = service.settings_for(session)
     return {"embedding_provider": s.resolved_embed_provider(), "llm_provider": s.resolved_llm_provider(),
             "thresholds": s.thresholds().__dict__}
@@ -195,8 +193,3 @@ def idea_links(idea_id: str, session: Session = Depends(get_session), viewer: Vi
         out["merged_into"] = None
     return out
 
-
-@router.get("/ui", response_class=HTMLResponse, include_in_schema=False)
-def ui():
-    """Stand-alone demo screen until the Next.js pages exist."""
-    return (Path(__file__).parent / "static" / "overlap.html").read_text(encoding="utf-8")

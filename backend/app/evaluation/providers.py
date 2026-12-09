@@ -11,6 +11,7 @@ import os
 from dataclasses import dataclass, field
 from typing import Optional
 
+from ..config import AI_MAX_RETRIES, AI_TIMEOUT_SECONDS
 from .prompt import system_prompt, user_prompt
 from .schema import AIReport
 
@@ -61,16 +62,25 @@ class GeminiProvider(Provider):
         from google import genai
         from google.genai import types
 
-        client = genai.Client(api_key=self.api_key())
-        resp = client.models.generate_content(
-            model=model,
-            contents=user_prompt(idea),
-            config=types.GenerateContentConfig(
-                system_instruction=system_prompt(idea.get("_profile")),
-                response_mime_type="application/json",
-                response_json_schema=AIReport.model_json_schema(),
-            ),
-        )
+        client = genai.Client(api_key=self.api_key(),
+                              http_options=types.HttpOptions(timeout=int(AI_TIMEOUT_SECONDS * 1000)))
+        last: Exception | None = None
+        for _attempt in range(AI_MAX_RETRIES + 1):
+            try:
+                resp = client.models.generate_content(
+                    model=model,
+                    contents=user_prompt(idea),
+                    config=types.GenerateContentConfig(
+                        system_instruction=system_prompt(idea.get("_profile")),
+                        response_mime_type="application/json",
+                        response_json_schema=AIReport.model_json_schema(),
+                    ),
+                )
+                break
+            except Exception as exc:  # network, quota or server error: retry, then give up
+                last = exc
+        else:
+            raise ProviderError(f"Gemini call failed after {AI_MAX_RETRIES + 1} attempts: {last}")
         if not resp.text:
             raise ProviderError("Gemini returned an empty response")
         return AIReport.model_validate_json(resp.text)
@@ -80,7 +90,7 @@ class AnthropicProvider(Provider):
     def _evaluate(self, idea: dict, model: str) -> AIReport:
         import anthropic
 
-        client = anthropic.Anthropic(api_key=self.api_key())
+        client = anthropic.Anthropic(api_key=self.api_key(), timeout=AI_TIMEOUT_SECONDS, max_retries=AI_MAX_RETRIES)
         kwargs = dict(
             model=model,
             max_tokens=16000,
@@ -107,7 +117,8 @@ class OpenAICompatibleProvider(Provider):
     def _evaluate(self, idea: dict, model: str) -> AIReport:
         import openai
 
-        client = openai.OpenAI(api_key=self.api_key(), base_url=os.getenv("OPENAI_BASE_URL") or None)
+        client = openai.OpenAI(api_key=self.api_key(), base_url=os.getenv("OPENAI_BASE_URL") or None,
+                               timeout=AI_TIMEOUT_SECONDS, max_retries=AI_MAX_RETRIES)
         schema = json.dumps(AIReport.model_json_schema())
         resp = client.chat.completions.create(
             model=model,

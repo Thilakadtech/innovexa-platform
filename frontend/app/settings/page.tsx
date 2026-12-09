@@ -179,7 +179,7 @@ function AiSettings() {
 
   return (
     <div className="space-y-6">
-      <p className="text-muted-foreground text-sm">IdeaLoop is model-agnostic: every provider gets the same prompt (with the company profile) and must return the same structured assessment.</p>
+      <p className="text-muted-foreground text-sm">Innovexa is model-agnostic: every provider gets the same prompt (with the company profile) and must return the same structured assessment.</p>
       <Card>
         <CardHeader>
           <CardTitle>Default evaluation model</CardTitle>
@@ -230,7 +230,7 @@ function AiSettings() {
               ))}
             </TableBody>
           </Table>
-          <Alert className="mt-4"><AlertDescription>If a live provider fails (bad key, quota, network), IdeaLoop falls back to the offline rubric and labels the result, so a demo never breaks.</AlertDescription></Alert>
+          <Alert className="mt-4"><AlertDescription>If a live provider fails (bad key, quota, network), Innovexa falls back to the offline rubric and labels the result, so a demo never breaks.</AlertDescription></Alert>
         </CardContent>
       </Card>
     </div>

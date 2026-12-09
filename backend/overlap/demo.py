@@ -54,7 +54,7 @@ async def lifespan(_app):
     yield
 
 
-app = FastAPI(title="IdeaLoop overlap demo", lifespan=lifespan)
+app = FastAPI(title="Innovexa overlap demo", lifespan=lifespan)
 app.include_router(router, prefix="/api/overlap")
 app.dependency_overrides[get_session] = _session
 

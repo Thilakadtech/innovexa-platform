@@ -1,13 +1,13 @@
 """Identities, metadata, AI settings and the versioned approval policy (admin)."""
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlmodel import Session, select
 
 from ..audit import audit
 from ..auth import Actor, current_user, hidden_idea_ids, require
 from ..company import active_profile, as_dict, source
-from ..config import CRITERIA, DEPARTMENTS, IDEA_TYPES, PROMPT_VERSION, RUBRIC_VERSION
+from ..config import CRITERIA, DEMO_MODE, DEPARTMENTS, IDEA_TYPES, PROMPT_VERSION, RUBRIC_VERSION
 from ..db import get_session
 from ..evaluation.providers import PROVIDERS, resolve
 from ..models import AppSetting, ApprovalPolicy, CompanyProfile, Decision, HistoryEvent, Idea, Role, Status, User
@@ -20,8 +20,11 @@ router = APIRouter(prefix="/api")
 
 
 @router.get("/users")
-def users(session: Session = Depends(get_session)):
-    """Seeded fictional demo identities for the user picker (no secrets, no real people)."""
+def users(request: Request, session: Session = Depends(get_session)):
+    """Seeded fictional demo identities for the user picker (no secrets, no real people).
+    Open only in DEMO_MODE (the picker runs before anyone is signed in); otherwise sign-in is required."""
+    if not DEMO_MODE:
+        current_user(request.headers.get("x-user-id"), session)
     return session.exec(select(User).order_by(User.id)).all()
 
 
@@ -31,7 +34,7 @@ def me(user: Actor = Depends(current_user)):
 
 
 @router.get("/meta")
-def meta(session: Session = Depends(get_session)):
+def meta(user: Actor = Depends(current_user), session: Session = Depends(get_session)):
     dp, dm = ai_defaults(session)
     p = active_policy(session)
     prof = as_dict(active_profile(session))
@@ -60,7 +63,7 @@ def set_ai_settings(body: AISettingsIn, user: Actor = Depends(current_user), ses
     audit(session, "settings_changed", user.name, actor_id=user.id,
           note=f"Default AI provider set to {body.provider}{' / ' + body.model if body.model else ''}")
     session.commit()
-    return meta(session)
+    return meta(user, session)
 
 
 def _policy_view(session: Session) -> dict:

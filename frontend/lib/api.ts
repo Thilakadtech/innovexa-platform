@@ -46,7 +46,7 @@ export class ApiError extends Error {
 }
 
 /**
- * Fetch JSON from the IdeaLoop backend. Sends the demo identity (X-User-Id) and throws
+ * Fetch JSON from the Innovexa backend. Sends the demo identity (X-User-Id) and throws
  * ApiError with the backend's message on non-2xx responses.
  */
 export async function apiFetch<T = unknown>(path: string, init: RequestInit = {}): Promise<T> {

@@ -51,4 +51,4 @@ def test_company_profile_versioned_and_used_by_new_evaluations(client):
     d = client.get("/api/ideas/IDEA-009", headers=MGR).json()
     versions = sorted(e["profile_version"] for e in d["evaluations"])
     assert versions == [1, 2]  # the earlier evaluation keeps the profile it used
-    assert client.get("/api/meta").json()["company"]["version"] == 2
+    assert client.get("/api/meta", headers=EMP).json()["company"]["version"] == 2

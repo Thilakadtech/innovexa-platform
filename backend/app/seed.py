@@ -21,6 +21,7 @@ from .evaluation.service import idea_fields, score_note, store_report
 from .models import (Decision, Evaluation, HistoryEvent, Idea, IdeaRevision, ReviewAssignment, Role, Status, User,
                      utcnow)
 from .company import active_profile, as_dict
+from .config import AI_ACTOR
 from .policy import active_policy, compute_route
 
 E, R, S_, D, L, O, A = Role.EMP, Role.REV, Role.SME, Role.DEP, Role.LDR, Role.OWN, Role.ADM
@@ -148,7 +149,7 @@ def seed(session: Session, mode: str) -> bool:
                         created_at=t, completed_at=t)
         store_report(ev, offline.evaluate(idea_fields(idea, profile)), profile)
         session.add(ev)
-        session.add(HistoryEvent(idea_id=iid, revision=1, kind="evaluated", actor="IdeaLoop AI",
+        session.add(HistoryEvent(idea_id=iid, revision=1, kind="evaluated", actor=AI_ACTOR,
                                  note=score_note(ev), created_at=t))
         if mode == "demo" and iid in DEMO_ROUTING:
             _demo_review(session, idea, t)

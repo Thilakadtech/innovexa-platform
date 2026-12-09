@@ -72,3 +72,15 @@ DEFAULT_THRESHOLD_INR = float(os.getenv("APPROVAL_THRESHOLD_INR", "50000"))
 # GUESS: who triages new and sensitive ideas (innovation champion). Seeded user ids.
 TRIAGE_USER_IDS = [x for x in os.getenv("TRIAGE_USER_IDS", "u-anita").split(",") if x]
 SEED_MODE = os.getenv("SEED_MODE", "demo")  # demo | fresh | none
+
+# Product identity (Innovexa, formerly IdeaLoop AI). Actor name written on AI history events.
+APP_NAME = "Innovexa"
+AI_ACTOR = "Innovexa AI"
+# DEMO_MODE=true keeps the demo identity picker (X-User-Id header) and the open demo endpoints.
+# It is NOT production authentication; set DEMO_MODE=false for any pilot with real people.
+DEMO_MODE = os.getenv("DEMO_MODE", "true").lower() == "true"
+# Live AI provider call limits.
+AI_TIMEOUT_SECONDS = float(os.getenv("AI_TIMEOUT_SECONDS", "60"))
+AI_MAX_RETRIES = int(os.getenv("AI_MAX_RETRIES", "2"))
+# Evaluations left "pending" longer than this (e.g. after a server restart) are marked failed on startup.
+AI_STALE_PENDING_MINUTES = int(os.getenv("AI_STALE_PENDING_MINUTES", "10"))

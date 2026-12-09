@@ -1,4 +1,4 @@
-"""IdeaLoop AI duplicate & overlap detection.
+"""Innovexa duplicate & overlap detection.
 
     from overlap import router, get_session, create_tables, find_similar
     app.include_router(router, prefix="/api/overlap")

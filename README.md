@@ -1,4 +1,4 @@
-# IdeaLoop AI (InnovateX 2026)
+# Innovexa (formerly IdeaLoop AI)
 
 AI-powered enterprise innovation platform: employees submit ideas, AI evaluates them,
 managers review and decide, approved ideas are tracked to measurable impact.
@@ -63,3 +63,14 @@ products, clients and markets, strategic priorities, constraints). Each assessme
 default under **Admin settings** and pick any provider/model per evaluation with **Re-evaluate**;
 earlier runs are kept for comparison. If a live provider fails, the offline rubric is used
 and the result says so.
+
+## Runtime safety settings (backend/.env)
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `DEMO_MODE` | `true` | Keeps the demo identity picker (X-User-Id header). This is **not** authentication; a banner says so in the app. With `false`, the user list needs a signed-in caller. |
+| `AI_TIMEOUT_SECONDS` | `60` | Time limit for one live AI provider call. |
+| `AI_MAX_RETRIES` | `2` | Retries for a failed live AI call before falling back or failing. |
+| `AI_STALE_PENDING_MINUTES` | `10` | On startup, AI evaluations still pending after this long (e.g. after a restart) are marked failed so they can be retried. |
+
+The database file name stays `idealoop_v2.db` so existing local data keeps working.

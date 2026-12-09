@@ -69,7 +69,7 @@ export function HistoryCard({ history }: { history: HistoryEvent[] }) {
               <div className="text-sm">
                 <span className="font-medium">{KIND_LABEL[h.kind] ?? h.kind}</span>
                 {h.kind === "status_changed" && <> {h.from_status} → <span className="font-medium">{h.to_status}</span></>}
-                <span className="text-muted-foreground"> by {h.actor === "IdeaLoop AI" ? <><Bot className="inline size-3" /> AI</> : h.actor}</span>
+                <span className="text-muted-foreground"> by {(h.actor === "Innovexa AI" || h.actor === "IdeaLoop AI") ? <><Bot className="inline size-3" /> AI</> : h.actor}</span>
               </div>
               {h.note && <p className="text-muted-foreground mt-0.5 text-sm">{h.note}</p>}
             </li>

@@ -132,7 +132,7 @@ export function AIReportCard({ evaluation, evaluations, ideaId, canRerun, canAcc
                   </div>
                 </div>
               ))}
-              <p className="text-muted-foreground text-[11px]">Score = Σ weight × rating ÷ 5, computed by IdeaLoop (not the model), only when every criterion is rated. Unknown means missing evidence, not a low rating. No automatic approval cutoff.</p>
+              <p className="text-muted-foreground text-[11px]">Score = Σ weight × rating ÷ 5, computed by Innovexa (not the model), only when every criterion is rated. Unknown means missing evidence, not a low rating. No automatic approval cutoff.</p>
             </div>
 
             {rep.business_case && (

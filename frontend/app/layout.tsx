@@ -5,7 +5,7 @@ import { AppShell } from "@/components/app-shell"
 import "./globals.css"
 
 export const metadata: Metadata = {
-  title: "IdeaLoop AI",
+  title: "Innovexa",
   description: "AI-powered enterprise innovation management",
 }
 

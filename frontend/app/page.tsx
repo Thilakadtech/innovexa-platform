@@ -44,7 +44,7 @@ export default function LoginPage() {
             <Lightbulb className="size-5" />
           </div>
           <div>
-            <h1 className="text-xl font-semibold">IdeaLoop AI</h1>
+            <h1 className="text-xl font-semibold">Innovexa</h1>
             <p className="text-muted-foreground text-sm">AI recommends. People decide. Teams implement. The organisation measures value.</p>
           </div>
         </div>

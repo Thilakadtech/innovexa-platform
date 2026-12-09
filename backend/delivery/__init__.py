@@ -1,4 +1,4 @@
-"""IdeaLoop AI delivery tracking (requirement 5).
+"""Innovexa delivery tracking (requirement 5).
 
 Core app usage:
     import delivery

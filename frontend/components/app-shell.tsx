@@ -2,13 +2,13 @@
 
 import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
-import { useEffect } from "react"
+import { useEffect, useState } from "react"
 import {
   BarChart3, Bot, Building2, ClipboardList, Copy, Inbox, Lightbulb, LogOut, PlusCircle, Search, Settings,
 } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
-import { hasRole, homeFor, setSession, type SessionUser } from "@/lib/api"
+import { apiFetch, hasRole, homeFor, setSession, type SessionUser } from "@/lib/api"
 import { ROLE_LABELS } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { useSession } from "./use-session"
@@ -30,6 +30,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
   const router = useRouter()
   const isLogin = pathname === "/"
+  const [demoMode, setDemoMode] = useState(false)
+
+  useEffect(() => {
+    apiFetch<{ demo_mode?: boolean }>("/api/health").then((h) => setDemoMode(!!h.demo_mode)).catch(() => {})
+  }, [])
 
   useEffect(() => {
     if (ready && !user && !isLogin) router.replace("/")
@@ -47,7 +52,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <Lightbulb className="size-4" />
           </div>
           <div>
-            <div className="font-semibold leading-tight">IdeaLoop AI</div>
+            <div className="font-semibold leading-tight">Innovexa</div>
             <div className="text-muted-foreground text-xs">Innovation platform</div>
           </div>
         </Link>
@@ -97,6 +102,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       </aside>
       <main className="min-w-0 flex-1">
+        {demoMode && (
+          <div role="status" className="border-b border-amber-200 bg-amber-50 px-6 py-1.5 text-xs text-amber-900">
+            Demo mode: you picked a demo identity, which is not a real sign-in. Use fictional data only.
+          </div>
+        )}
         {/* Mobile nav */}
         <div className="flex gap-1 overflow-x-auto border-b px-3 py-2 md:hidden">
           {items.map(({ href, label }) => (
