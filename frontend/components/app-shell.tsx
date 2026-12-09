@@ -114,7 +114,7 @@ function Workspace({ user, demo }: { user: SessionUser; demo: boolean }) {
       </span>
       <div className="min-w-0 flex-1">
         <div className="text-muted-foreground text-[11px] font-medium tracking-wider uppercase">{platform ? "Platform console" : "Company workspace"}</div>
-        <div className="truncate text-sm font-semibold" title={user.tenant_name ?? ""}>{user.tenant_name ?? "Your company"}</div>
+        <div className="line-clamp-2 text-sm leading-snug font-semibold" title={user.tenant_name ?? ""}>{user.tenant_name ?? "Your company"}</div>
       </div>
       {demo && !platform && <span className="rounded bg-[#FFF4DA] px-1.5 py-0.5 text-[10px] font-semibold text-[#7A4A06]">DEMO</span>}
     </div>
