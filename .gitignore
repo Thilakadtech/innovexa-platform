@@ -9,3 +9,10 @@ e2e-screens/
 backend/.secret_key
 backend/.env
 backend/uploads/
+.pytest_cache/
+*.bak
+*.log
+.env
+.env.local
+*.pem
+backend/.secret_key
