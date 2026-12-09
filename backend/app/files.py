@@ -218,8 +218,11 @@ def docs_block(files: list[tuple[str, str]], extra: str = "") -> str:
 
 
 def _sentences(text: str) -> list[str]:
-    flat = re.sub(r"\s+", " ", text)
-    return [s.strip() for s in re.split(r"(?<=[.!?])\s+", flat) if 20 <= len(s.strip()) <= 400]
+    out = []
+    for line in re.split(r"\n\s*\n|\n(?=[A-Z0-9\[•\-])", text):  # headings and bullets are their own lines
+        flat = re.sub(r"\s+", " ", line)
+        out += [s.strip() for s in re.split(r"(?<=[.!?])\s+", flat) if 20 <= len(s.strip()) <= 400]
+    return out
 
 
 IMPACT_WORDS = re.compile(r"(sav|reduc|increas|revenue|cost|hour|%|percent|faster|improv|profit|INR|₹|\$)", re.I)

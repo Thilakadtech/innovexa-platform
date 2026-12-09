@@ -40,8 +40,9 @@ with sync_playwright() as p:
     def new_page(w=1440, h=900):
         return br.new_context(viewport={"width": w, "height": h}).new_page()
 
-    def demo_sign_in(pg, name):
+    def demo_sign_in(pg, name, company="Corvanta"):
         pg.goto(B + "/")
+        pg.get_by_role("radio", name=re.compile(company)).click(timeout=20000)  # pick the company first
         pg.get_by_role("button", name=re.compile(name)).first.click(timeout=20000)
 
     def accept(url):
@@ -56,7 +57,7 @@ with sync_playwright() as p:
     plat = new_page()
 
     def create_company():
-        demo_sign_in(plat, "Platform Admin")
+        demo_sign_in(plat, "Platform Admin", "Innovexa platform")
         plat.wait_for_url(re.compile("/platform"), timeout=15000)
         expect(plat.get_by_role("link", name="Review queue")).to_have_count(0)  # no tenant menus
         plat.get_by_role("button", name="New company").click()
@@ -85,8 +86,26 @@ with sync_playwright() as p:
         adm.get_by_label("What the company does").fill("Fictional test company that runs ad campaigns for clients.")
         adm.get_by_role("button", name="Add priority").click()
         adm.get_by_label("Priority", exact=True).first.fill("Faster campaign launches")
-        adm.get_by_role("button", name="Save new version").click()
+        adm.get_by_role("button", name=re.compile("Save as version")).click()
         expect(adm.get_by_text(re.compile("Saved as version"))).to_be_visible(timeout=10000)
+        expect(adm.get_by_text("Faster campaign launches")).to_be_visible()  # shows the saved profile
+        # company documents: AI (offline here) drafts profile fields for review
+        adm.locator("input[type=file]").first.set_input_files(files=[{"name": "about-us.txt", "mimeType": "text/plain",
+            "buffer": b"We run programmatic ad campaigns for retail brands across India. Our clients are mid-size retailers."}])
+        expect(adm.get_by_text(re.compile("Profile filled from your files|drafted your profile"))).to_be_visible(timeout=15000)
+        adm.screenshot(path=f"{OUT}/02a-company-docs.png", full_page=True)
+        # scoring: a new criterion asks for its weight; the rest rebalance to 100%
+        adm.get_by_role("button", name="Add criterion").click()
+        adm.get_by_label("Name", exact=True).fill("Client value")
+        adm.get_by_label("Weight", exact=True).fill("10")
+        adm.get_by_role("button", name="Add criterion").last.click()
+        expect(adm.get_by_text(re.compile(r"Total 100%"))).to_be_visible()
+        adm.get_by_role("button", name="Save new version").click()
+        expect(adm.get_by_text(re.compile("Saved as rubric-t1"))).to_be_visible(timeout=10000)
+        adm.screenshot(path=f"{OUT}/02b-scoring.png", full_page=True)
+        adm.goto(B + "/settings?tab=ai")
+        expect(adm.get_by_text("Connect a model")).to_be_visible(timeout=10000)
+        adm.screenshot(path=f"{OUT}/02c-ai-model.png", full_page=True)
         adm.goto(B + "/settings?tab=policy")
         adm.get_by_label("Threshold (INR)").fill("75000")
         adm.get_by_role("button", name="Save new version").click()
@@ -127,10 +146,19 @@ with sync_playwright() as p:
         emp.goto(B + "/submit")
         emp.get_by_label(re.compile("Describe your idea")).fill(
             "Auto-pause ad campaigns when a client's budget is nearly spent, so we stop overspending.")
+        emp.locator("input[type=file]").first.set_input_files(files=[{"name": "budget-notes.txt", "mimeType": "text/plain",
+            "buffer": b"Budget overspend notes\nLast quarter three campaigns overspent by 12%. Auto-pausing would reduce overspend and save cost."}])
+        expect(emp.get_by_text(re.compile("Filled from your files|Drafted by"))).to_be_visible(timeout=15000)
+        expect(emp.get_by_label("Title")).to_have_value("Budget overspend notes")
+        emp.screenshot(path=f"{OUT}/04a-submit-with-file.png", full_page=True)
         emp.get_by_role("button", name="Submit idea").click()
         emp.wait_for_url(re.compile(r"/ideas/IDEA-\d+"), timeout=15000)
         state["idea"] = emp.url.split("/ideas/")[1].split("?")[0]
         expect(emp.get_by_role("link", name="Review queue")).to_have_count(0)  # no review menu for employees
+        expect(emp.get_by_text("budget-notes.txt").first).to_be_visible()
+        emp.goto(B + "/settings?tab=people")
+        expect(emp.get_by_text("This page isn't part of your role")).to_be_visible(timeout=10000)
+        emp.goto(B + "/ideas/" + state["idea"])
         emp.screenshot(path=f"{OUT}/04-idea-submitted.png", full_page=True)
     check("employee signs in and submits an idea", employee_submits)
 

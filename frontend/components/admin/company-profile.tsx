@@ -76,7 +76,9 @@ export function CompanyProfileCard({ editable = false }: { editable?: boolean })
   const dirty = JSON.stringify(cleanBody()) !== JSON.stringify(cleanOf(p, (p.domains ?? []).join(", ")))
   const applyDraft = (r: ProfileDraftResult) => {
     const d = r.draft
-    const keep = (mine: string | null | undefined, ai: string) => ((mine ?? "").trim() ? (mine as string) : ai)
+    // The draft is unsaved until the admin saves a new version, so AI text replaces a field when it has
+    // something; the company name is only filled when it is still blank.
+    const keep = (mine: string | null | undefined, ai: string) => (ai?.trim() ? ai.trim() : (mine ?? ""))
     const names = new Set(draft.products_services.map((x) => x.name.trim().toLowerCase()).filter(Boolean))
     const labels = new Set(draft.strategic_priorities.map((x) => x.label.trim().toLowerCase()).filter(Boolean))
     const doms = domains.split(",").map((x) => x.trim()).filter(Boolean)
@@ -84,7 +86,7 @@ export function CompanyProfileCard({ editable = false }: { editable?: boolean })
     setDomains(doms.join(", "))
     setDraft({
       ...draft,
-      name: keep(draft.name === "New company" ? "" : draft.name, d.name) || draft.name,
+      name: draft.name.trim() || d.name,
       industry: keep(draft.industry, d.industry),
       about: keep(draft.about, d.about),
       clients_markets: keep(draft.clients_markets, d.clients_markets),
