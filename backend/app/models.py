@@ -92,6 +92,8 @@ class User(SQLModel, table=True):
     invite_token_hash: Optional[str] = Field(default=None, index=True)
     invite_expires_at: Optional[datetime] = None
     invited_by: Optional[str] = None
+    # Reporting manager (a person in the same company). They review and approve this person's ideas.
+    manager_id: Optional[str] = Field(default=None, index=True)
 
 
 class Idea(SQLModel, table=True):
@@ -110,6 +112,8 @@ class Idea(SQLModel, table=True):
     submitter: str = Field(index=True)  # display name(s); merged ideas list all contributors
     submitter_id: Optional[str] = Field(default=None, index=True)
     reviewer: Optional[str] = None  # triage reviewer (name)
+    # The submitter's reporting manager when the idea was submitted: reviews and approves it (fallback: any Reviewer).
+    manager_id: Optional[str] = Field(default=None, index=True)
     # Routing and policy inputs, confirmed by a human reviewer (PRD FR-09, FR-12).
     participating_departments: Optional[list] = Field(default=None, sa_column=Column(JSON))
     company_wide: Optional[bool] = None

@@ -49,9 +49,9 @@ def test_c2_overlap_link_keeps_credit(client):
 
 def test_c4_c5_idea_005_full_journey(client):
     # --- C4 review: routing, PMO + Finance reviews, revision loop, leadership route, rationale
-    d = route(client, "IDEA-005", departments=["PMO", "Finance"], investment_inr=40000, risk_level="medium",
+    d = route(client, "IDEA-005", departments=["PMO", "Finance"], investment_inr=60000, risk_level="medium",
               sensitive_data=False)
-    assert d["route"]["route"] == "leadership" and "2 participating departments" in d["route"]["reasons"][0]
+    assert d["route"]["route"] == "leadership" and "above the INR 50,000 company limit" in d["route"]["reasons"][0]
     go(client, "IDEA-005", EMP, "Under Review", code=403)  # employees cannot triage
     go(client, "IDEA-005", MGR, "Under Review")
     review(client, "IDEA-005", MGR, "PMO")
@@ -79,12 +79,18 @@ def test_c4_c5_idea_005_full_journey(client):
     assert dec["actor_name"] == "Sunita Rao"
 
     # --- C5 execution and verified impact (PRD simulated IDEA-005 numbers)
+    # On approval the submitter owns the project by default; leadership hands it to Neha here.
+    auto = d["initiative"]
+    assert auto["owner_id"] == "u-vikram" and any(h["kind"] == "ownership" for h in d["history"])
     body = {"title": "Leave & billing sync pilot", "source_idea_ids": "IDEA-005", "owner_id": "u-neha",
             "contributors": "Vikram Shah", "resource_note": "1 analyst, 4 weeks", "target_date": "2027-03-01"}
-    assert client.post("/api/delivery/initiatives", headers=VIKRAM, json=body).status_code == 403
-    assert client.post("/api/delivery/initiatives", headers=MGR, json=body).status_code == 403
-    init = client.post("/api/delivery/initiatives", headers=SUNITA, json=body).json()
-    iid = init["id"]
+    assert client.post("/api/delivery/initiatives", headers=SUNITA, json=body).status_code == 409  # already tracked
+    iid = auto["id"]
+    assert client.patch(f"/api/delivery/initiatives/{iid}", headers=MGR, json={"owner_id": "u-neha"}).status_code == 403
+    client.patch(f"/api/delivery/initiatives/{iid}", headers=SUNITA, json={"owner_id": "u-neha"})
+    init = client.patch(f"/api/delivery/initiatives/{iid}", headers=NEHA, json={
+        "title": body["title"], "contributors": "Vikram Shah", "resource_note": body["resource_note"],
+        "target_date": body["target_date"]}).json()
     assert init["owner"] == "Neha Joshi" and init["idea_statuses"]["IDEA-005"] == "Approved"
     assert client.post(f"/api/delivery/initiatives/{iid}/start", headers=NEHA).status_code == 409  # no plan yet
     assert client.post(f"/api/delivery/initiatives/{iid}/milestones", headers=KAVYA,
@@ -138,17 +144,20 @@ def test_t06_delegated_department_approval(client):
     assert d["decisions"][-1]["route"] == "department_head"
 
 
-def test_t07_privacy_sensitive_needs_sme_and_leadership(client):
-    d = route(client, "IDEA-007", departments=["DBA"], investment_inr=10000, risk_level="high", sensitive_data=True)
-    assert d["route"]["route"] == "leadership" and d["route"]["sme_required"]
+def test_t07_privacy_sensitive_specialist_consult(client):
+    # High risk no longer forces leadership (user decision, 9 Dec): a specialist consult is recommended, and
+    # once a reviewer adds one it must be complete before the decision.
+    d = route(client, "IDEA-007", departments=["DBA"], investment_inr=10000, risk_level="high", sensitive_data=True,
+              sme_areas=["security"])
+    assert d["route"]["route"] == "department_head" and d["route"]["sme_recommended"] and not d["route"]["sme_required"]
     assert any(r["kind"] == "sme" and r["sme_area"] == "security" for r in d["reviews"])
     go(client, "IDEA-007", MGR, "Under Review")
     review(client, "IDEA-007", LAKSHMI, "DBA")
     assert "security SME review is pending" in go(client, "IDEA-007", MGR, "Decision Pending", code=409)["detail"]
     review(client, "IDEA-007", FARHAN, sme="security", rec="support_with_conditions")
     go(client, "IDEA-007", MGR, "Decision Pending")
-    go(client, "IDEA-007", LAKSHMI, "Approved", "ok", code=403)  # DBA head: below threshold but high risk
-    assert go(client, "IDEA-007", SUNITA, "Approved", "Approved with SME conditions.")["idea"]["status"] == "Approved"
+    go(client, "IDEA-007", SNEHA, "Approved", "ok", code=403)  # submitter
+    assert go(client, "IDEA-007", LAKSHMI, "Approved", "Approved with SME conditions.")["idea"]["status"] == "Approved"
 
 
 def test_t08_access_denied_and_restricted_hidden(client):
@@ -169,8 +178,8 @@ def test_t08_access_denied_and_restricted_hidden(client):
     assert client.get("/api/ideas/IDEA-007", headers=SNEHA).status_code == 200  # contributor
     assert client.get("/api/ideas/IDEA-007", headers=MGR).status_code == 200    # triage reviewer
     # routing grants exactly the people involved
-    route(client, "IDEA-007", departments=["DBA"], investment_inr=10000, risk_level="high", sensitive_data=True)
-    assert client.get("/api/ideas/IDEA-007", headers=SUNITA).status_code == 200
+    route(client, "IDEA-007", departments=["DBA"], investment_inr=90000, risk_level="high", sensitive_data=True)
+    assert client.get("/api/ideas/IDEA-007", headers=SUNITA).status_code == 200  # above the limit: leadership
     assert client.get("/api/ideas/IDEA-007", headers=EMP).status_code == 404
 
 

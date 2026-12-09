@@ -11,7 +11,7 @@ from fastapi import HTTPException
 from sqlmodel import Session, select
 
 from app.audit import audit
-from app.auth import Actor, can_view, is_submitter
+from app.auth import Actor, can_view, is_line_manager, is_submitter
 from app.models import Decision, Idea, Role, Status, User, utcnow
 
 
@@ -36,13 +36,13 @@ def can_assign_owner(session: Session, actor: Actor, idea: Idea) -> tuple[bool, 
     """Only an authorised approver for this idea assigns the lead owner (PRD FR-15)."""
     if is_submitter(actor, idea):
         return False, "The contributor cannot assign their own idea's owner."
-    if actor.has(Role.LDR):
+    if actor.has(Role.LDR) or is_line_manager(actor, idea):
         return True, ""
     d = approval(session, idea.id)
     dept = (d.route_detail or {}).get("approver_department") if d else None
     if d and d.route == "department_head" and actor.has(Role.DEP) and actor.department == dept:
         return True, ""
-    return False, "Only the approving department head or leadership can assign an owner."
+    return False, "Only the reporting manager, the approving department head or leadership can assign an owner."
 
 
 def can_verify(actor: Actor, owner_id: Optional[str], reporter_id: Optional[str]) -> tuple[bool, str]:

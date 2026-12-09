@@ -37,6 +37,7 @@ class PersonIn(BaseModel):
     title: str = Field(default="", max_length=120)
     roles: list[str] = Field(default_factory=lambda: [Role.EMP])
     sme_area: Optional[str] = Field(default=None, max_length=40)
+    manager_id: Optional[str] = None  # reporting manager: reviews and approves this person's ideas
 
 
 class PersonUpdate(BaseModel):
@@ -44,6 +45,7 @@ class PersonUpdate(BaseModel):
     title: str = Field(default="", max_length=120)
     roles: list[str]
     sme_area: Optional[str] = Field(default=None, max_length=40)
+    manager_id: Optional[str] = None  # applied only when sent; null clears it
 
 
 def _status(u: User) -> str:
@@ -57,10 +59,33 @@ def _status(u: User) -> str:
     return "demo"  # demo identity (no password, picker only)
 
 
-def person_view(u: User) -> dict:
+def person_view(u: User, names: Optional[dict] = None) -> dict:
     return {"id": u.id, "name": u.name, "email": u.email, "department": u.department, "title": u.title,
             "roles": u.roles, "sme_area": u.sme_area, "status": _status(u),
+            "manager_id": u.manager_id, "manager_name": (names or {}).get(u.manager_id) if u.manager_id else None,
             "invite_expires_at": u.invite_expires_at if u.invite_token_hash else None}
+
+
+def _names(session: Session) -> dict:
+    return {u.id: u.name for u in session.exec(select(User)).all()}
+
+
+def _check_manager(session: Session, person_id: Optional[str], manager_id: Optional[str]) -> Optional[str]:
+    """Same company (tenant filter), active, not the person themselves, and no reporting loop."""
+    if not manager_id:
+        return None
+    m = session.get(User, manager_id)
+    if not m or not m.is_active:
+        raise HTTPException(422, "Choose an active person in your company as the reporting manager")
+    if Role.ADM in (m.roles or []) and not (set(m.roles or []) - {Role.ADM}):
+        raise HTTPException(422, "An administrator-only account cannot be a reporting manager")
+    seen, cur = {person_id}, m
+    while cur is not None:
+        if cur.id in seen:
+            raise HTTPException(422, "A person cannot report to themselves, directly or through others")
+        seen.add(cur.id)
+        cur = session.get(User, cur.manager_id) if cur.manager_id else None
+    return m.id
 
 
 def _clean_roles(roles: list[str]) -> list[str]:
@@ -100,7 +125,8 @@ def _get(session: Session, user_id: str) -> User:
 @router.get("/people")
 def people(user: Actor = Depends(current_user), session: Session = Depends(get_session)):
     require(user, Role.ADM, action="manage people")
-    return {"people": [person_view(u) for u in session.exec(select(User).order_by(User.name)).all()],
+    names = _names(session)
+    return {"people": [person_view(u, names) for u in session.exec(select(User).order_by(User.name)).all()],
             "roles": [{"code": r, "label": Role.LABELS[r]} for r in ROLES], "departments": user_departments(session)}
 
 
@@ -118,12 +144,13 @@ def invite(body: PersonIn, user: Actor = Depends(current_user), session: Session
         raise HTTPException(409, "Someone with this email already has an account")
     uid = f"u-{secrets.token_hex(5)}"
     u = User(id=uid, name=body.name.strip(), email=email, department=body.department, title=body.title.strip(),
-             roles=roles, sme_area=body.sme_area if Role.SME in roles else None)
+             roles=roles, sme_area=body.sme_area if Role.SME in roles else None,
+             manager_id=_check_manager(session, uid, body.manager_id))
     token = _issue_invite(u, user)
     session.add(u)
     audit(session, "access", user.name, actor_id=user.id, note=f"Invited {u.name} ({', '.join(roles)})")
     session.commit()
-    return {"person": person_view(u), "invite_path": f"/accept?token={token}"}
+    return {"person": person_view(u, _names(session)), "invite_path": f"/accept?token={token}"}
 
 
 @router.post("/people/{user_id}/invite")
@@ -155,11 +182,15 @@ def update_person(user_id: str, body: PersonUpdate, user: Actor = Depends(curren
     before = f"{u.department}/{','.join(u.roles or [])}"
     u.department, u.title, u.roles = body.department, body.title.strip(), roles
     u.sme_area = body.sme_area if Role.SME in roles else None
+    note = f"{u.name}: {before} -> {u.department}/{','.join(roles)}"
+    if "manager_id" in body.model_fields_set and body.manager_id != u.manager_id:
+        u.manager_id = _check_manager(session, u.id, body.manager_id)
+        m = session.get(User, u.manager_id) if u.manager_id else None
+        note += f"; reports to {m.name if m else 'nobody'} (applies to ideas submitted from now on)"
     session.add(u)
-    audit(session, "access", user.name, actor_id=user.id,
-          note=f"{u.name}: {before} -> {u.department}/{','.join(roles)}")
+    audit(session, "access", user.name, actor_id=user.id, note=note)
     session.commit()
-    return person_view(u)
+    return person_view(u, _names(session))
 
 
 @router.post("/people/{user_id}/suspend")
@@ -211,7 +242,10 @@ def setup_checks(session: Session) -> list[dict]:
         {"key": "approvers", "label": "Assign at least one approver", "required": True,
          "done": bool(has_role(Role.DEP, Role.LDR)), "hint": "A Department head or Leadership role."},
         {"key": "reviewers", "label": "Assign at least one reviewer", "required": True,
-         "done": bool(has_role(Role.REV)), "hint": "Reviewers triage new ideas."},
+         "done": bool(has_role(Role.REV)), "hint": "Reviewers pick up ideas from people without a reporting manager."},
+        {"key": "managers", "label": "Set reporting managers", "required": False,
+         "done": any(u.manager_id for u in users),
+         "hint": "Each person's manager reviews and approves their ideas within the budget limit."},
         {"key": "employees", "label": "Invite your people", "required": False,
          "done": len(users) > len(has_role(Role.ADM)), "hint": "Everyone invited can submit ideas."},
     ]

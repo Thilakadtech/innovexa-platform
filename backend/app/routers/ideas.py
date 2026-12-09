@@ -7,7 +7,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from sqlmodel import Session, select
 
 from ..audit import audit
-from ..auth import Actor, can_view, current_user, grant, granted_ids, is_submitter, require
+from ..auth import Actor, can_view, current_user, grant, granted_ids, is_line_manager, is_submitter, require
 from ..departments import idea_departments
 from ..company import resolve_references
 from ..config import GROWTH_TYPES, LLM_PROVIDER, TRIAGE_USER_IDS
@@ -86,11 +86,14 @@ def can_review(actor: Actor, idea: Idea, a: ReviewAssignment) -> bool:
 def my_action(session: Session, actor: Actor, idea: Idea) -> Optional[str]:
     if is_submitter(actor, idea):
         return "revise" if idea.status == Status.NEEDS_REVISION else None
-    if idea.status == Status.SUBMITTED and actor.has(Role.REV):
+    manager = is_line_manager(actor, idea)
+    if idea.status == Status.SUBMITTED and (manager or (actor.has(Role.REV) and not idea.manager_id)):
         return "triage"
     if idea.status == Status.UNDER_REVIEW:
         if any(a.status != "submitted" and can_review(actor, idea, a) for a in assignments(session, idea.id)):
             return "review"
+        if manager:
+            return "decide"
     if idea.status == Status.DECISION_PENDING:
         if check(session, actor, idea, Status.APPROVED)[0]:
             return "decide"
@@ -162,16 +165,25 @@ def submit_idea(body: IdeaIn, bg: BackgroundTasks, user: Actor = Depends(current
     fields = dict(title=(body.title or "").strip() or derive_title(body.description), department=department,
                   description=body.description.strip(), expected_impact=(body.expected_impact or "").strip(),
                   details=clean_details(body), idea_type=body.idea_type)
+    me = session.get(User, user.id)
+    boss = session.get(User, me.manager_id) if me and me.manager_id else None
+    manager_id = boss.id if boss and boss.is_active and boss.id != user.id else None
     idea = Idea(id=next_idea_id(session), submitter=user.name, submitter_id=user.id,
-                visibility=body.visibility, **fields)
+                visibility=body.visibility, manager_id=manager_id, **fields)
     session.add(idea)
     session.add(IdeaRevision(idea_id=idea.id, revision=1, author=user.name, **fields))
     if body.attachment_ids:
         from .files import link_to_idea
         link_to_idea(session, user, idea.id, body.attachment_ids)
-    audit(session, "submitted", user.name, actor_id=user.id, idea_id=idea.id, revision=1, to_status=Status.SUBMITTED,
-          note="Sensitive: visible to the contributor and authorised reviewers only." if body.visibility == "sensitive" else None)
+    notes = [f"Sent to {boss.name} (reporting manager)." if manager_id else
+             "No reporting manager set: any reviewer can pick it up."]
     if body.visibility == "sensitive":
+        notes.append("Sensitive: visible to the contributor and authorised reviewers only.")
+    audit(session, "submitted", user.name, actor_id=user.id, idea_id=idea.id, revision=1, to_status=Status.SUBMITTED,
+          note=" ".join(notes))
+    if manager_id and body.visibility == "sensitive":
+        grant(session, idea.id, manager_id, "reporting manager")
+    if body.visibility == "sensitive" and not manager_id:
         for uid in triage_reviewers(session, user):
             grant(session, idea.id, uid, "triage reviewer")
     session.commit()
@@ -240,9 +252,12 @@ def detail(idea_id: str, user: Actor = Depends(current_user), session: Session =
         "actions": actions(session, user, idea),
         "allowed_transitions": [a["to"] for a in actions(session, user, idea) if a["enabled"]],
         "can_revise": is_submitter(user, idea) and idea.status in REVISABLE,
-        "can_route": user.has(Role.REV) and not is_submitter(user, idea)
+        "can_route": (user.has(Role.REV) or is_line_manager(user, idea)) and not is_submitter(user, idea)
                      and idea.status in (Status.SUBMITTED, Status.UNDER_REVIEW, Status.PARKED),
         "is_submitter": is_submitter(user, idea),
+        "is_manager": is_line_manager(user, idea),
+        "manager": manager_view(session, idea),
+        "initiative": initiative_ref(session, idea_id),
         "evidence": resolve_references(session, idea, [r for e in evals for c in ((e.report or {}).get("criteria") or [])
                                                        for r in (c.get("references") or [])]),
         "attachments": [file_public(a) for a in session.exec(
@@ -270,7 +285,7 @@ def revise_idea(idea_id: str, body: IdeaRevise, bg: BackgroundTasks, user: Actor
     old = idea.status
     rows = assignments(session, idea_id)
     if old == Status.NEEDS_REVISION:
-        idea.status = Status.UNDER_REVIEW if rows else Status.SUBMITTED
+        idea.status = Status.UNDER_REVIEW if (rows or idea.manager_id) else Status.SUBMITTED
         for a in rows:
             if a.status == "submitted":
                 a.status = "stale"
@@ -311,8 +326,8 @@ def set_routing(idea_id: str, body: RoutingIn, user: Actor = Depends(current_use
     """Reviewer confirms participating departments, required reviews and the policy inputs.
     The AI only proposes departments; it never assigns."""
     idea = get_idea(session, idea_id, user)
-    if not user.has(Role.REV):
-        raise HTTPException(403, "Only a reviewer can confirm routing")
+    if not (user.has(Role.REV) or is_line_manager(user, idea)):
+        raise HTTPException(403, "Only the reporting manager or a reviewer can confirm routing")
     if is_submitter(user, idea):
         raise HTTPException(403, "You cannot route your own idea; another reviewer must triage it")
     if idea.status not in (Status.SUBMITTED, Status.UNDER_REVIEW, Status.PARKED):
@@ -335,10 +350,14 @@ def set_routing(idea_id: str, body: RoutingIn, user: Actor = Depends(current_use
     rows = assignments(session, idea_id)
     have_dept = {a.department for a in rows if a.kind == "department"}
     have_sme = {a.sme_area for a in rows if a.kind == "sme"}
+    keep = depts if not idea.manager_id else [d for d in body.consult_departments if d in depts]
     for a in rows:  # drop pending reviews for departments no longer involved (submitted ones are kept)
-        if a.kind == "department" and a.department not in depts and a.status == "pending":
+        if a.kind == "department" and a.department not in keep and a.status == "pending":
             session.delete(a)
-    for d in depts:
+    # With a reporting manager, the manager reviews the idea; other departments are consults only when
+    # explicitly requested (consult_departments). Without one, every participating department reviews.
+    review_depts = depts if not idea.manager_id else [d for d in body.consult_departments if d in depts]
+    for d in review_depts:
         if d not in have_dept:
             session.add(ReviewAssignment(idea_id=idea_id, kind="department", department=d, assigned_by=user.name))
     areas = list(body.sme_areas)
@@ -366,8 +385,8 @@ def reroute(idea_id: str, body: RerouteIn, user: Actor = Depends(current_user), 
     Old and new route are written to the audit trail; earlier decisions keep their versions."""
     from ..policy import active_policy
     idea = get_idea(session, idea_id, user)
-    if not user.has(Role.REV):
-        raise HTTPException(403, "Only a reviewer can re-route an idea")
+    if not (user.has(Role.REV) or is_line_manager(user, idea)):
+        raise HTTPException(403, "Only the reporting manager or a reviewer can re-route an idea")
     if is_submitter(user, idea):
         raise HTTPException(403, "You cannot re-route your own idea")
     if idea.status not in (Status.SUBMITTED, Status.UNDER_REVIEW, Status.DECISION_PENDING, Status.PARKED):
@@ -425,7 +444,7 @@ def transition(idea_id: str, body: TransitionIn, user: Actor = Depends(current_u
     if body.to_status == Status.UNDER_REVIEW and not idea.reviewer:
         idea.reviewer = user.name
     session.add(idea)
-    if old == Status.DECISION_PENDING and (body.to_status in DECISIONS or body.to_status == Status.NEEDS_REVISION):
+    if body.to_status in DECISIONS or (old == Status.DECISION_PENDING and body.to_status == Status.NEEDS_REVISION):
         ev = latest_eval(session, idea_id)
         session.add(Decision(idea_id=idea_id, revision=idea.revision, outcome=body.to_status, reason=reason,
                              actor_id=user.id, actor_name=user.name, policy_version=route["policy_version"],
@@ -433,8 +452,39 @@ def transition(idea_id: str, body: TransitionIn, user: Actor = Depends(current_u
         reason = f"{reason} [policy v{route['policy_version']}, {route['label']}]"
     audit(session, "status_changed", user.name, actor_id=user.id, idea_id=idea_id, revision=idea.revision,
           from_status=old, to_status=body.to_status, note=reason or None)
+    if body.to_status == Status.APPROVED:
+        hand_to_submitter(session, idea, user)
     session.commit()
     return detail(idea_id, user, session)
+
+
+def hand_to_submitter(session: Session, idea: Idea, approver: Actor) -> None:
+    """On approval the submitting employee owns the project by default: an initiative is opened with them as
+    lead owner. They build the team and keep status and milestones up to date. An approver can still reassign."""
+    from delivery.models import Initiative
+    if initiative_ref(session, idea.id):
+        return
+    owner = session.get(User, idea.submitter_id) if idea.submitter_id else None
+    if not owner or not owner.is_active:
+        return  # merged or legacy ideas: an approver assigns the owner on the Initiatives page
+    session.add(Initiative(title=idea.title, summary=idea.expected_impact or "", source_idea_ids=idea.id,
+                           owner=owner.name, owner_id=owner.id, assigned_by=approver.name))
+    audit(session, "ownership", approver.name, actor_id=approver.id, idea_id=idea.id, revision=idea.revision,
+          note=f"{owner.name} (the submitter) owns the project and can now build a team and update its status.")
+
+
+def initiative_ref(session: Session, idea_id: str) -> Optional[dict]:
+    from delivery.models import Initiative
+    for i in session.exec(select(Initiative).where(Initiative.source_idea_ids.contains(idea_id))).all():
+        if idea_id in i.source_idea_ids.split(","):
+            return {"id": i.id, "title": i.title, "owner": i.owner, "owner_id": i.owner_id, "stage": i.stage,
+                    "health": i.health, "contributors": i.contributors}
+    return None
+
+
+def manager_view(session: Session, idea: Idea) -> Optional[dict]:
+    u = session.get(User, idea.manager_id) if idea.manager_id else None
+    return {"id": u.id, "name": u.name, "title": u.title, "department": u.department} if u else None
 
 
 @router.post("/ideas/{idea_id}/evaluate", status_code=202)

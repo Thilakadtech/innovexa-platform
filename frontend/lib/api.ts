@@ -11,6 +11,8 @@ export type SessionUser = Pick<User, "id" | "name" | "department" | "roles" | "t
   password_login?: boolean
   /** pending_setup until an admin launches the workspace (drives the one-time setup wizard) */
   tenant_status?: string | null
+  /** true when someone reports to this person: they review and approve their team's ideas */
+  is_manager?: boolean
 }
 
 const KEY = "idealoop.user.v2"

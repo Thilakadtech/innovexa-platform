@@ -2,10 +2,11 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import { CheckCircle2, Lock, Play, ShieldCheck, Undo2 } from "lucide-react";
+import { CheckCircle2, Lock, Play, ShieldCheck, Undo2, UserPlus, Users, X } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
-import { getSession, hasRole } from "@/lib/api";
+import { apiFetch, getSession, hasRole } from "@/lib/api";
+import type { User } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -45,7 +46,7 @@ export default function InitiativePage() {
   }, [id, version]);
 
   const me = getSession();
-  const canApproveTarget = hasRole(me, "DEP", "LDR") && me?.id !== i?.owner_id;
+  const canApproveTarget = (hasRole(me, "DEP", "LDR") || !!me?.is_manager) && me?.id !== i?.owner_id;
   const act = async (p: Promise<unknown>, form?: HTMLFormElement) => {
     setError(null);
     try { await p; form?.reset(); setVersion((v) => v + 1); } catch (err) { setError((err as Error).message); }
@@ -74,7 +75,6 @@ export default function InitiativePage() {
       <Card>
         <CardContent className="flex flex-wrap gap-8 pt-6 text-sm">
           <Field label="Lead owner">{i.owner}{i.assigned_by && <div className="text-xs text-muted-foreground">assigned by {i.assigned_by}</div>}</Field>
-          <Field label="Contributors">{i.contributors || "–"}</Field>
           <Field label="Resources">{i.resource_note || "–"}</Field>
           <Field label="Start → target">{fmtDate(i.start_date)} → {fmtDate(i.target_date)}</Field>
           <Field label="Reported health"><HealthBadge health={i.health} /></Field>
@@ -85,6 +85,8 @@ export default function InitiativePage() {
           )}
         </CardContent>
       </Card>
+
+      <TeamCard initiative={i} edit={edit} onSave={(contributors) => act(deliveryApi.updateInitiative(id, { contributors }))} />
 
       <Card className="border-primary/30">
         <CardHeader>
@@ -324,4 +326,53 @@ function RoiTable({ label, r }: { label: string; r: Roi | null }) {
 /** Readable numbers (Indian grouping), or null so callers can show a fallback. */
 function fmtNum(v: number | null | undefined) {
   return v == null ? null : v.toLocaleString("en-IN", { maximumFractionDigits: 2 })
+}
+
+
+/** The owner builds the project team from the company's people. Stored as the initiative's contributors. */
+function TeamCard({ initiative, edit, onSave }: { initiative: InitiativeDetail; edit: boolean; onSave: (contributors: string) => void }) {
+  const team = (initiative.contributors || "").split(",").map((s) => s.trim()).filter(Boolean);
+  const [people, setPeople] = useState<User[]>([]);
+  const [pick, setPick] = useState("");
+  useEffect(() => {
+    if (edit) apiFetch<User[]>("/api/users").then(setPeople).catch(() => {});
+  }, [edit]);
+  const candidates = people.filter((p) => p.name !== initiative.owner && !team.includes(p.name)
+    && p.roles.some((r) => r !== "ADM" && r !== "PLT"));
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2"><Users className="size-5" /> Team</CardTitle>
+        <CardDescription>{edit ? "Add the people who will build this with you." : `${initiative.owner} leads the project and builds the team.`}</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <div className="flex flex-wrap gap-2">
+          <Badge>{initiative.owner} · lead</Badge>
+          {team.map((n) => (
+            <Badge key={n} variant="secondary" className="gap-1">
+              {n}
+              {edit && (
+                <button type="button" aria-label={`Remove ${n}`} className="rounded-full hover:bg-black/10"
+                  onClick={() => onSave(team.filter((x) => x !== n).join(", "))}><X className="size-3" /></button>
+              )}
+            </Badge>
+          ))}
+          {!team.length && !edit && <span className="text-sm text-muted-foreground">No team members yet.</span>}
+        </div>
+        {edit && (
+          <div className="flex flex-wrap items-center gap-2">
+            <Select value={pick} onValueChange={setPick}>
+              <SelectTrigger className="w-64"><SelectValue placeholder="Choose a colleague" /></SelectTrigger>
+              <SelectContent>
+                {candidates.map((p) => <SelectItem key={p.id} value={p.name}>{p.name} · {p.department}</SelectItem>)}
+              </SelectContent>
+            </Select>
+            <Button size="sm" variant="outline" disabled={!pick} onClick={() => { onSave([...team, pick].join(", ")); setPick(""); }}>
+              <UserPlus /> Add to team
+            </Button>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
 }

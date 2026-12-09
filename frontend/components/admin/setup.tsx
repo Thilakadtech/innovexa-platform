@@ -27,7 +27,7 @@ const STEPS: { key: string; title: string; sub: string; checks: string[] }[] = [
   { key: "profile", title: "Describe your company", sub: "What you do, your products and clients, and your strategic priorities. The AI judges every idea against this.", checks: ["profile"] },
   { key: "departments", title: "Departments", sub: "Where ideas come from and who reviews them.", checks: ["departments"] },
   { key: "policy", title: "Approval policy", sub: "The budget above which ideas also need leadership approval.", checks: ["policy"] },
-  { key: "people", title: "People & roles", sub: "Invite your reviewers and approvers, and anyone else who should share ideas.", checks: ["approvers", "reviewers", "employees"] },
+  { key: "people", title: "People & roles", sub: "Invite your people and set who each person reports to: their manager reviews and approves their ideas.", checks: ["approvers", "reviewers", "managers", "employees"] },
   { key: "launch", title: "Launch", sub: "Check everything is in place, then open the workspace to everyone.", checks: [] },
 ]
 

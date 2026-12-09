@@ -114,10 +114,26 @@ DEMO_STATUS = {"IDEA-001": Status.IN_IMPLEMENTATION, "IDEA-002": Status.IN_IMPLE
 TRIAGE, APPROVER = "Anita Desai", ("u-sunita", "Sunita Rao")
 
 
+# Fictional reporting lines: each manager reviews and approves their people's ideas within the budget limit.
+MANAGERS = {
+    "u-priya": "u-ravi", "u-rahul": "u-ravi", "u-arjun": "u-ravi", "u-anika": "u-ravi",
+    "u-sneha": "u-lakshmi",
+    "u-vikram": "u-nisha", "u-anita": "u-nisha", "u-neha": "u-nisha",
+    "u-meera": "u-deepak", "u-leela": "u-deepak",
+    **{u: "u-sunita" for u in ("u-kavya", "u-farhan", "u-karan", "u-isha", "u-nisha", "u-deepak", "u-lakshmi", "u-ravi")},
+}
+
+
 def seed_users(session: Session) -> None:
+    backfill = not session.exec(select(User).where(User.manager_id != None)).first()  # noqa: E711
     for uid, name, dept, title, roles, area in USERS:
-        if not session.get(User, uid):
-            session.add(User(id=uid, name=name, department=dept, title=title, roles=roles, sme_area=area))
+        u = session.get(User, uid)
+        if not u:
+            session.add(User(id=uid, name=name, department=dept, title=title, roles=roles, sme_area=area,
+                             manager_id=MANAGERS.get(uid)))
+        elif backfill and u.manager_id is None and uid in MANAGERS and not u.password_hash:
+            u.manager_id = MANAGERS[uid]  # existing demo databases get the reporting lines once
+            session.add(u)
     session.commit()
     active_policy(session)
     active_profile(session)

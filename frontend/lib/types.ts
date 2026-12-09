@@ -12,6 +12,7 @@ export interface User {
   sme_area: string | null
   tenant_id?: string
   tenant_name?: string | null
+  manager_id?: string | null
 }
 
 export interface IdeaDetails {
@@ -35,6 +36,8 @@ export interface IdeaTypeInfo {
 
 export interface Idea {
   id: string
+  /** the submitter's reporting manager when it was submitted: reviews and approves it */
+  manager_id?: string | null
   title: string
   department: string
   description: string
@@ -77,7 +80,7 @@ export interface IdeaSummary {
   evaluation_status: "pending" | "done" | "failed" | null
   category: string | null
   clarity: "clear" | "partly_clear" | "vague" | null
-  route: "hold" | "leadership" | "department_head" | null
+  route: "hold" | "leadership" | "department_head" | "manager" | null
   my_action: "triage" | "review" | "decide" | "revise" | null
 }
 
@@ -202,13 +205,16 @@ export interface Review {
 }
 
 export interface Route {
-  route: "hold" | "leadership" | "department_head"
+  route: "hold" | "leadership" | "department_head" | "manager"
   label: string
   policy_version: number
   threshold_inr: number
   missing: string[]
   reasons: string[]
   sme_required: boolean
+  sme_recommended?: boolean
+  approver_name?: string
+  manager_name?: string
   required_departments: string[]
   approver_department: string | null
   next_action: string
@@ -251,6 +257,11 @@ export interface IdeaDetail {
   can_revise: boolean
   can_route: boolean
   is_submitter: boolean
+  /** true when the viewer is the submitter's reporting manager */
+  is_manager?: boolean
+  manager?: { id: string; name: string; title: string; department: string } | null
+  /** the project opened on approval (the submitter owns it by default) */
+  initiative?: { id: number; title: string; owner: string; owner_id: string | null; stage: string; health: string; contributors: string } | null
   attachments?: import("./api").Attachment[]
   /** What each assessment reference points to: the company-profile priority or the idea text it quotes. */
   evidence?: Record<string, Evidence>

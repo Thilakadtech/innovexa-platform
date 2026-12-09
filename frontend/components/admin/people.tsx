@@ -25,6 +25,8 @@ interface Person {
   department: string
   title: string
   roles: string[]
+  manager_id?: string | null
+  manager_name?: string | null
   status: "active" | "invited" | "invite_expired" | "suspended" | "demo"
   invite_expires_at: string | null
 }
@@ -60,7 +62,22 @@ function RoleChips({ roles }: { roles: string[] }) {
   return <div className="flex flex-wrap gap-1">{shown.map((r) => <Badge key={r} variant={r === "ADM" ? "info" : "neutral"}>{ROLE_LABELS[r] ?? r}</Badge>)}</div>
 }
 
-const EMPTY = { name: "", email: "", department: "", title: "", roles: ["EMP"] as string[] }
+const EMPTY = { name: "", email: "", department: "", title: "", roles: ["EMP"] as string[], manager_id: null as string | null }
+const NONE = "__none__"
+
+/** Reporting manager: reviews and approves this person's ideas (leadership only above the budget limit). */
+function ManagerPicker({ people, self, value, onChange, id }: { people: Person[]; self?: string; value: string | null | undefined; onChange: (v: string | null) => void; id: string }) {
+  const options = people.filter((p) => p.id !== self && p.status !== "suspended" && p.roles.some((r) => r !== "ADM"))
+  return (
+    <Select value={value || NONE} onValueChange={(v) => onChange(v === NONE ? null : v)}>
+      <SelectTrigger id={id} className="w-full"><SelectValue /></SelectTrigger>
+      <SelectContent>
+        <SelectItem value={NONE}>No manager (a reviewer picks up their ideas)</SelectItem>
+        {options.map((p) => <SelectItem key={p.id} value={p.id}>{p.name} · {p.department}</SelectItem>)}
+      </SelectContent>
+    </Select>
+  )
+}
 
 /** Company Admin: invite people, assign roles, suspend or reactivate. Nobody is ever deleted. */
 export function PeopleCard() {
@@ -156,7 +173,7 @@ export function PeopleCard() {
       <Card className="hidden py-0 md:flex">
         <Table>
           <TableHeader><TableRow>
-            <TableHead className="pl-5">Name</TableHead><TableHead>Department</TableHead><TableHead>Roles</TableHead>
+            <TableHead className="pl-5">Name</TableHead><TableHead>Department</TableHead><TableHead>Reports to</TableHead><TableHead>Roles</TableHead>
             <TableHead>Status</TableHead><TableHead className="pr-5 text-right"><span className="sr-only">Actions</span><MoreHorizontal className="ml-auto size-4" aria-hidden /></TableHead>
           </TableRow></TableHeader>
           <TableBody>
@@ -166,6 +183,7 @@ export function PeopleCard() {
                   <span className="bg-navy grid size-9 shrink-0 place-items-center rounded-full text-xs font-semibold text-white" aria-hidden>{p.name.split(" ").map((x) => x[0]).join("").slice(0, 2)}</span>
                   <span><span className="block font-medium">{p.name}</span>{p.email && <span className="text-muted-foreground block text-xs">{p.email}</span>}</span></div></TableCell>
                 <TableCell>{p.department}</TableCell>
+                <TableCell className="text-sm">{p.manager_name ?? <span className="text-muted-foreground">–</span>}</TableCell>
                 <TableCell className="max-w-64 whitespace-normal"><RoleChips roles={p.roles} /></TableCell>
                 <TableCell><Badge variant={STATUS[p.status].v}>{STATUS[p.status].label}</Badge></TableCell>
                 <TableCell className="pr-5">{actions(p)}</TableCell>
@@ -181,7 +199,7 @@ export function PeopleCard() {
           <li key={p.id} className="bg-card space-y-3 rounded-xl border p-4 shadow-xs">
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0"><div className="font-medium">{p.name}</div>
-                <div className="text-muted-foreground truncate text-xs">{p.email ? `${p.email} · ` : ""}{p.department}</div></div>
+                <div className="text-muted-foreground truncate text-xs">{p.email ? `${p.email} · ` : ""}{p.department}{p.manager_name ? ` · reports to ${p.manager_name}` : ""}</div></div>
               <Badge variant={STATUS[p.status].v}>{STATUS[p.status].label}</Badge>
             </div>
             <RoleChips roles={p.roles} />
@@ -218,6 +236,9 @@ export function PeopleCard() {
               </Select></div>
             <div className="space-y-1.5"><Label htmlFor="p-title">Job title <span className="text-muted-foreground font-normal">(optional)</span></Label>
               <Input id="p-title" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} /></div>
+            <div className="space-y-1.5 sm:col-span-2"><Label htmlFor="p-mgr">Reports to</Label>
+              <ManagerPicker id="p-mgr" people={view.people} value={form.manager_id} onChange={(manager_id) => setForm({ ...form, manager_id })} />
+              <p className="text-muted-foreground text-xs">Their manager reviews and approves their ideas.</p></div>
             <div className="space-y-2 sm:col-span-2"><Label>Roles</Label>
               <RolePicker roles={view.roles} value={form.roles} onChange={(roles) => setForm({ ...form, roles })} /></div>
           </form>
@@ -242,6 +263,9 @@ export function PeopleCard() {
                 </Select></div>
               <div className="space-y-1.5"><Label htmlFor="e-title">Job title</Label>
                 <Input id="e-title" value={editing.title} onChange={(e) => setEditing({ ...editing, title: e.target.value })} /></div>
+              <div className="space-y-1.5 sm:col-span-2"><Label htmlFor="e-mgr">Reports to</Label>
+                <ManagerPicker id="e-mgr" people={view.people} self={editing.id} value={editing.manager_id} onChange={(manager_id) => setEditing({ ...editing, manager_id })} />
+                <p className="text-muted-foreground text-xs">Applies to ideas they submit from now on. Ideas already in review keep their reviewer.</p></div>
               <div className="space-y-2 sm:col-span-2"><Label>Roles</Label>
                 <RolePicker roles={view.roles} value={editing.roles} onChange={(roles) => setEditing({ ...editing, roles })} /></div>
             </div>
@@ -249,7 +273,7 @@ export function PeopleCard() {
               <Button variant="outline" onClick={() => setEditing(null)}>Cancel</Button>
               <Button disabled={busy || !editing.roles.length} onClick={async () => {
                 const ok = await run(() => apiFetch(`/api/tenant/people/${editing.id}`, { method: "PUT", body: JSON.stringify({
-                  department: editing.department, title: editing.title, roles: editing.roles }) }))
+                  department: editing.department, title: editing.title, roles: editing.roles, manager_id: editing.manager_id ?? null }) }))
                 if (ok) setEditing(null)
               }}>Save</Button>
             </DialogFooter>

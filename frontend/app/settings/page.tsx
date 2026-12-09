@@ -76,13 +76,15 @@ function PolicySettings() {
     <div className="space-y-6">
       <Card>
         <CardHeader>
-          <CardTitle>Approval threshold</CardTitle>
+          <CardTitle>Approval budget limit</CardTitle>
           <CardDescription>
-            Version {view.active.version}. Above {inr(view.active.threshold_inr)} goes to leadership; high risk, sensitive or cross-department ideas too. Otherwise the department head decides.
+            Version {view.active.version}. An idea goes to the submitter&apos;s reporting manager, who reviews it and approves, rejects or asks for changes.
+            Up to {inr(view.active.threshold_inr)} the manager&apos;s approval is final. Above it, the manager endorses it and leadership approves.
+            Once approved, the submitter owns the project and builds the team. People without a manager are picked up by a reviewer, and their department head approves.
           </CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4 sm:grid-cols-[200px_1fr]">
-          <div className="space-y-1.5"><Label htmlFor="thr">Threshold (INR)</Label>
+          <div className="space-y-1.5"><Label htmlFor="thr">Budget limit (INR)</Label>
             <Input id="thr" type="number" min={0} value={threshold} onChange={(e) => setThreshold(e.target.value)} /></div>
           <div className="space-y-1.5"><Label htmlFor="pnote">Change note</Label>
             <Input id="pnote" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Why it changed" /></div>

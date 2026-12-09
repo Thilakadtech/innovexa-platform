@@ -108,6 +108,12 @@ def is_submitter(actor: Actor, idea: Idea) -> bool:
     return bool(idea.submitter) and actor.name in idea.submitter  # merged ideas list several names
 
 
+def is_line_manager(actor: Actor, idea: Idea) -> bool:
+    """The submitter's reporting manager, captured when the idea was submitted. They triage, review and
+    approve it (acting as department head); leadership only joins when the budget is above the limit."""
+    return bool(idea.manager_id) and idea.manager_id == actor.id and not is_submitter(actor, idea)
+
+
 def granted_ids(session: Session, actor: Actor) -> set[str]:
     ids = set(session.exec(select(IdeaAccess.idea_id).where(IdeaAccess.user_id == actor.id)).all())
     ids |= set(session.exec(select(ReviewAssignment.idea_id).where(ReviewAssignment.reviewer_id == actor.id)).all())
@@ -130,7 +136,7 @@ def can_view(session: Session, actor: Actor, idea: Idea, _granted: Optional[set]
         return False
     if (idea.visibility or "normal") != "sensitive":
         return True
-    if is_submitter(actor, idea) or actor.id in TRIAGE_USER_IDS:
+    if is_submitter(actor, idea) or is_line_manager(actor, idea) or actor.id in TRIAGE_USER_IDS:
         return True
     granted = _granted if _granted is not None else granted_ids(session, actor)
     return idea.id in granted

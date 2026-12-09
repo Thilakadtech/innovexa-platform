@@ -59,13 +59,14 @@ export function RouteCard({ detail, onChanged }: { detail: IdeaDetail; onChanged
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2"><RouteIcon className="size-5" /> Approval route</CardTitle>
-        <CardDescription>Policy v{r.policy_version} · department heads approve up to {inr(r.threshold_inr)}</CardDescription>
+        <CardDescription>Policy v{r.policy_version} · {detail.manager ? `${detail.manager.name} (reporting manager)` : "the manager"} approves up to {inr(r.threshold_inr)}; above that, leadership</CardDescription>
         {detail.can_route && <CardAction><RoutingDialog detail={detail} onChanged={onChanged} /></CardAction>}
       </CardHeader>
       <CardContent className="space-y-3 text-sm">
         <div className="flex items-center gap-2">
           <Badge className={cn(r.route === "hold" ? "bg-amber-100 text-amber-900" : r.route === "leadership" ? "bg-orange-100 text-orange-900" : "border-green-200 bg-green-50 text-green-800")}>{r.label}</Badge>
           {r.sme_required && <Badge variant="outline">SME review required</Badge>}
+          {r.sme_recommended && !r.sme_required && <Badge variant="outline">Specialist consult recommended</Badge>}
         </div>
         <ul className="text-muted-foreground list-disc space-y-1 pl-5 text-xs">{r.reasons.map((x) => <li key={x}>{x}</li>)}</ul>
         {r.route_outdated && <RerouteNotice detail={detail} onChanged={onChanged} />}
@@ -77,12 +78,12 @@ export function RouteCard({ detail, onChanged }: { detail: IdeaDetail; onChanged
             <dt className="text-muted-foreground">Sensitive data</dt><dd>{i.sensitive_data == null ? "not confirmed" : i.sensitive_data ? "yes" : "no"}</dd>
             <dt className="text-muted-foreground">Confirmed by</dt><dd>{i.routing_confirmed_by ?? "–"}</dd>
           </dl>
-        ) : <p className="text-muted-foreground text-xs">A reviewer confirms the departments and policy inputs when triaging.</p>}
+        ) : <p className="text-muted-foreground text-xs">{detail.manager ? `${detail.manager.name} confirms` : "A reviewer confirms"} the departments, cost and risk when triaging.</p>}
         {detail.readiness && !detail.readiness.ready && (
           <Alert className="border-amber-200 bg-amber-50 py-2"><AlertTriangle /><AlertTitle className="text-xs">Before a decision</AlertTitle>
             <AlertDescription className="text-xs"><ul className="list-disc pl-4">{detail.readiness.blockers.map((b) => <li key={b}>{b}</li>)}</ul></AlertDescription></Alert>
         )}
-        {detail.readiness?.ready && <p className="flex items-center gap-1 text-xs text-success"><CheckCircle2 className="size-3.5" /> All required reviews are in. A reviewer can send it for decision.</p>}
+        {detail.readiness?.ready && <p className="flex items-center gap-1 text-xs text-success"><CheckCircle2 className="size-3.5" /> {r.route === "manager" ? `Ready for ${detail.manager?.name ?? "the manager"} to decide.` : r.route === "leadership" ? "Ready to send to leadership." : "All required reviews are in. A reviewer can send it for decision."}</p>}
       </CardContent>
     </Card>
   )
@@ -101,6 +102,8 @@ function RoutingDialog({ detail, onChanged }: { detail: IdeaDetail; onChanged: (
   const [risk, setRisk] = useState<string>(i.risk_level ?? "")
   const [sensitive, setSensitive] = useState<string>(i.sensitive_data == null ? "" : i.sensitive_data ? "yes" : "no")
   const [areas, setAreas] = useState<string[]>(detail.reviews.filter((r) => r.kind === "sme").map((r) => r.sme_area ?? ""))
+  const hasManager = !!i.manager_id
+  const [consults, setConsults] = useState<string[]>(detail.reviews.filter((r) => r.kind === "department").map((r) => r.department))
   const [note, setNote] = useState("")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
@@ -114,6 +117,7 @@ function RoutingDialog({ detail, onChanged }: { detail: IdeaDetail; onChanged: (
       let d = await apiFetch<IdeaDetail>(`/api/ideas/${i.id}/routing`, {
         method: "POST", body: JSON.stringify({
           departments: depts, company_wide: companyWide, sme_areas: areas.filter(Boolean),
+          consult_departments: consults.filter((c) => depts.includes(c)),
           investment_inr: investment === "" ? null : Number(investment), risk_level: risk || null,
           sensitive_data: sensitive === "" ? null : sensitive === "yes", note: note || null,
         }),
@@ -134,11 +138,13 @@ function RoutingDialog({ detail, onChanged }: { detail: IdeaDetail; onChanged: (
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>Confirm routing for {i.id}</DialogTitle>
-          <DialogDescription>You choose who reviews. Cost, risk and sensitivity set the approval route.</DialogDescription>
+          <DialogDescription>{hasManager
+            ? "You decide this idea. Within the budget limit your approval is final; above it, leadership approves. Consults are optional."
+            : "You choose who reviews. Cost decides whether a department head or leadership approves."}</DialogDescription>
         </DialogHeader>
         <div className="space-y-4 text-sm">
           <div className="space-y-2">
-            <Label>Participating departments (each reviews independently)</Label>
+            <Label>{hasManager ? "Departments involved" : "Participating departments (each reviews independently)"}</Label>
             <div className="grid grid-cols-3 gap-1.5">
               {(meta?.departments ?? suggested).map((d) => (
                 <label key={d} className="flex items-center gap-1.5 text-xs">
@@ -149,6 +155,17 @@ function RoutingDialog({ detail, onChanged }: { detail: IdeaDetail; onChanged: (
             </div>
             <label className="flex items-center gap-1.5 text-xs"><Checkbox checked={companyWide} onCheckedChange={(c) => setCompanyWide(!!c)} /> Company-wide reach</label>
           </div>
+          {hasManager && depts.length > 0 && (
+            <div className="space-y-2">
+              <Label>Ask a department for a consult (optional)</Label>
+              <div className="flex flex-wrap gap-3">
+                {depts.map((d) => (
+                  <label key={d} className="flex items-center gap-1.5 text-xs"><Checkbox checked={consults.includes(d)} onCheckedChange={() => setConsults(toggle(consults, d))} /> {d}</label>
+                ))}
+              </div>
+              <p className="text-muted-foreground text-xs">A reviewer from that department adds a recommendation before you decide.</p>
+            </div>
+          )}
           <div className="grid gap-3 sm:grid-cols-3">
             <div className="space-y-1.5">
               <Label htmlFor="inv">Investment (INR)</Label>
@@ -170,13 +187,13 @@ function RoutingDialog({ detail, onChanged }: { detail: IdeaDetail; onChanged: (
             </div>
           </div>
           <div className="space-y-2">
-            <Label>Specialist (SME) reviews</Label>
+            <Label>Specialist consults (optional)</Label>
             <div className="flex flex-wrap gap-3">
               {AREAS.map((a) => (
                 <label key={a} className="flex items-center gap-1.5 text-xs capitalize"><Checkbox checked={areas.includes(a)} onCheckedChange={() => setAreas(toggle(areas, a))} /> {a}</label>
               ))}
             </div>
-            <p className="text-muted-foreground text-xs">High risk or sensitive ideas always get a specialist review (security by default).</p>
+            <p className="text-muted-foreground text-xs">Recommended for high risk or sensitive ideas. Once added, their review must be in before the decision.</p>
           </div>
           <div className="space-y-1.5"><Label htmlFor="rnote">Note (optional)</Label><Input id="rnote" value={note} onChange={(e) => setNote(e.target.value)} /></div>
           {error && <p className="text-destructive">{error}</p>}
@@ -198,7 +215,7 @@ export function ReviewsCard({ detail, onChanged }: { detail: IdeaDetail; onChang
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2"><Users className="size-5" /> Reviews &amp; decisions</CardTitle>
-        <CardDescription>Each department records its recommendation.</CardDescription>
+        <CardDescription>Consults record their recommendation; the decision shows who made it and why.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
         {detail.reviews.map((r) => <ReviewRow key={r.id} r={r} ideaId={detail.idea.id} onChanged={onChanged} />)}
@@ -207,7 +224,7 @@ export function ReviewsCard({ detail, onChanged }: { detail: IdeaDetail; onChang
             <div className="flex flex-wrap items-center gap-2">
               <Badge>{d.outcome}</Badge>
               <span className="font-medium">{d.actor_name}</span>
-              <span className="text-muted-foreground text-xs">{fmtDate(d.created_at)} · policy v{d.policy_version} · {d.route === "leadership" ? "leadership" : "department head"} route{d.ai_score != null ? ` · AI score at the time ${d.ai_score}` : ""}</span>
+              <span className="text-muted-foreground text-xs">{fmtDate(d.created_at)} · policy v{d.policy_version} · {d.route === "leadership" ? "leadership" : d.route === "manager" ? "reporting manager" : "department head"} route{d.ai_score != null ? ` · AI score at the time ${d.ai_score}` : ""}</span>
             </div>
             <p className="mt-1">{d.reason}</p>
           </div>

@@ -377,6 +377,13 @@ function NextStep({ detail, onChanged, onEdit, editing }: { detail: IdeaDetail; 
       <CardHeader className="px-5"><CardTitle className="flex items-center gap-2 text-base"><Hourglass className="text-brand size-4" /> What happens next</CardTitle></CardHeader>
       <CardContent className="space-y-4 px-5">
         <p className="text-muted-foreground text-sm">{STATUS_HELP[detail.idea.status]}.</p>
+        {detail.manager && ["Submitted", "Under Review", "Needs Revision"].includes(detail.idea.status) && (
+          <p className="text-sm">Reviewer and approver: <span className="font-medium">{detail.manager.name}</span>
+            <span className="text-muted-foreground"> · {detail.manager.title || "reporting manager"}</span></p>
+        )}
+        {detail.initiative && detail.is_submitter && detail.initiative.owner_id && (
+          <Button asChild variant="outline" className="w-full"><Link href={`/delivery/${detail.initiative.id}`}><Rocket /> Open your project</Link></Button>
+        )}
         {(detail.can_revise || enabled.length > 0) && (
           <div className="space-y-1 border-t pt-3">
             {detail.can_revise && !editing && <Button variant="ghost" className="w-full justify-start" onClick={onEdit}><PenLine /> Edit idea</Button>}

@@ -59,6 +59,8 @@ class RoutingIn(BaseModel):
     """Reviewer-confirmed routing and policy inputs (PRD FR-09, FR-12)."""
     departments: List[str] = Field(min_length=1)
     sme_areas: List[Literal["security", "financial", "technical", "operational"]] = []
+    # With a reporting manager: the departments (of those participating) asked for a consult review.
+    consult_departments: List[str] = []
     company_wide: bool = False
     investment_inr: Optional[float] = Field(default=None, ge=0)
     risk_level: Optional[Literal["low", "medium", "high"]] = None

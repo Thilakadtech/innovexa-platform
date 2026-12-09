@@ -327,8 +327,9 @@ def approve_target(metric_id: int, user: Actor = Depends(current_user), session:
     from app.models import Role
     metric = _get(session, ImpactMetric, metric_id)
     i = _initiative(session, user, metric.initiative_id)
-    if not user.has(Role.DEP, Role.LDR):
-        raise HTTPException(403, "Only a department head or leadership can approve a target")
+    from app.auth import is_line_manager
+    if not (user.has(Role.DEP, Role.LDR) or any(is_line_manager(user, ideas.load(session, x)) for x in _ids(i))):
+        raise HTTPException(403, "Only the reporting manager, a department head or leadership can approve a target")
     if user.id == i.owner_id:
         raise HTTPException(403, "The implementation owner cannot approve their own target")
     if metric.target_approved_by:

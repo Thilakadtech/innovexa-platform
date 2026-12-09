@@ -46,14 +46,16 @@ def users(request: Request, session: Session = Depends(get_session)):
 def user_public(u: User) -> dict:
     """What other people may see about a user: never the password hash or sign-in details."""
     return {"id": u.id, "name": u.name, "department": u.department, "title": u.title, "roles": u.roles,
-            "sme_area": u.sme_area, "tenant_id": u.tenant_id}
+            "sme_area": u.sme_area, "tenant_id": u.tenant_id, "manager_id": u.manager_id}
 
 
 @router.get("/me")
 def me(user: Actor = Depends(current_user), session: Session = Depends(get_session)):
     t = session.get(Tenant, user.tenant_id)
     return {**user.public(), "tenant_name": t.name if t else None, "tenant_is_demo": bool(t and t.is_demo),
-            "tenant_status": t.status if t else None}
+            "tenant_status": t.status if t else None,
+            "is_manager": bool(session.exec(select(User.id).where(User.manager_id == user.id, User.is_active == True)  # noqa: E712
+                                            ).first())}
 
 
 @router.get("/meta")
