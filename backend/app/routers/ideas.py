@@ -26,7 +26,9 @@ REVISABLE = {Status.SUBMITTED, Status.NEEDS_REVISION}
 # ---------- helpers ----------
 
 def next_idea_id(session: Session) -> str:
-    nums = [int(m.group(1)) for i in session.exec(select(Idea.id)).all() if (m := re.match(r"IDEA-(\d+)$", i))]
+    # Idea ids are unique across all tenants (primary key), so the counter deliberately looks at every tenant.
+    ids = session.exec(select(Idea.id).execution_options(skip_tenant=True)).all()
+    nums = [int(m.group(1)) for i in ids if (m := re.match(r"IDEA-(\d+)$", i))]
     return f"IDEA-{(max(nums) + 1 if nums else 1):03d}"
 
 
@@ -38,9 +40,14 @@ def get_idea(session: Session, idea_id: str, actor: Optional[Actor] = None) -> I
     return idea
 
 
+def get_setting(session: Session, key: str) -> Optional[AppSetting]:
+    """Per-tenant setting (the tenant filter is applied automatically)."""
+    return session.exec(select(AppSetting).where(AppSetting.key == key)).first()
+
+
 def ai_defaults(session: Session) -> tuple[str, Optional[str]]:
-    p = session.get(AppSetting, "llm_provider")
-    m = session.get(AppSetting, "llm_model")
+    p = get_setting(session, "llm_provider")
+    m = get_setting(session, "llm_model")
     return (p.value if p and p.value else LLM_PROVIDER), (m.value if m and m.value else None)
 
 

@@ -10,11 +10,11 @@ from ..company import active_profile, as_dict, source
 from ..config import CRITERIA, DEMO_MODE, DEPARTMENTS, IDEA_TYPES, PROMPT_VERSION, RUBRIC_VERSION
 from ..db import get_session
 from ..evaluation.providers import PROVIDERS, resolve
-from ..models import AppSetting, ApprovalPolicy, CompanyProfile, Decision, HistoryEvent, Idea, Role, Status, User
+from ..models import AppSetting, ApprovalPolicy, CompanyProfile, Decision, HistoryEvent, Idea, Role, Status, Tenant, User
 from ..policy import active_policy, compute_route
 from ..schemas import AISettingsIn, CompanyProfileIn, PolicyIn
 from ..workflow import REASON_REQUIRED, TRANSITIONS
-from .ideas import ai_defaults
+from .ideas import ai_defaults, get_setting
 
 router = APIRouter(prefix="/api")
 
@@ -24,8 +24,17 @@ def users(request: Request, session: Session = Depends(get_session)):
     """Seeded fictional demo identities for the user picker (no secrets, no real people).
     Open only in DEMO_MODE (the picker runs before anyone is signed in); otherwise sign-in is required."""
     if not DEMO_MODE:
+        current_user(request.headers.get("x-user-id"), session)  # binds the caller's tenant: own users only
+        return session.exec(select(User).order_by(User.id)).all()
+    if request.headers.get("x-user-id"):
+        # Signed-in callers (e.g. picking an owner) only ever see their own tenant's people.
         current_user(request.headers.get("x-user-id"), session)
-    return session.exec(select(User).order_by(User.id)).all()
+        return session.exec(select(User).order_by(User.id)).all()
+    # Demo picker before sign-in: every demo identity, labelled with its tenant.
+    tenants = {t.id: t for t in session.exec(select(Tenant)).all()}
+    users = session.exec(select(User).order_by(User.id).execution_options(skip_tenant=True)).all()
+    return [{**u.model_dump(), "tenant_name": tenants[u.tenant_id].name if u.tenant_id in tenants else None}
+            for u in users if u.tenant_id in tenants and tenants[u.tenant_id].is_demo]
 
 
 @router.get("/me")
@@ -57,7 +66,7 @@ def set_ai_settings(body: AISettingsIn, user: Actor = Depends(current_user), ses
     if body.provider != "auto" and body.provider not in PROVIDERS:
         raise HTTPException(400, f"Unknown provider {body.provider}")
     for k, v in (("llm_provider", body.provider), ("llm_model", body.model or None)):
-        s = session.get(AppSetting, k) or AppSetting(key=k)
+        s = get_setting(session, k) or AppSetting(key=k)
         s.value = v
         session.add(s)
     audit(session, "settings_changed", user.name, actor_id=user.id,

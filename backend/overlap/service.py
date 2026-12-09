@@ -33,9 +33,12 @@ def settings_for(session: Session) -> Settings:
     """Env settings, overridden by the manager's AI choice in the app's `appsetting`
     table (keys llm_provider, llm_model) when present."""
     s = get_settings()
+    t = store._tenant(session)  # outside the try: a missing tenant must fail, not fall back
     try:
+        where = " AND tenant_id = :tenant" if t else ""
         rows = dict(session.exec(text(
-            "SELECT key, value FROM appsetting WHERE key IN ('llm_provider', 'llm_model')")).all())
+            "SELECT key, value FROM appsetting WHERE key IN ('llm_provider', 'llm_model')" + where
+        ).bindparams(**({"tenant": t} if t else {}))).all())
     except Exception:  # table missing (stand-alone demo) or unreadable
         session.rollback()
         return s

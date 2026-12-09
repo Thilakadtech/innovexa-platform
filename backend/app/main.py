@@ -43,7 +43,8 @@ async def lifespan(_app: FastAPI):
                 loaded["delivery"].seed(s)
             if "overlap" in loaded:
                 seed_demo_links(s)
-        from .evaluation.service import sweep_stale_pending
+    from .evaluation.service import sweep_stale_pending
+    with Session(engine) as s:  # system session across all tenants; each event keeps its evaluation's tenant
         if n := sweep_stale_pending(s, AI_STALE_PENDING_MINUTES):
             log.warning("Marked %s interrupted AI evaluation(s) as failed", n)
     if DEMO_MODE:
@@ -109,6 +110,12 @@ def overlap_viewer(user: Actor = Depends(current_user)):
     return AppViewer()
 
 
+def tenant_session(user: Actor = Depends(current_user), session: Session = Depends(get_session)) -> Session:
+    """Feature packages get the request session already bound to the caller's tenant
+    (current_user shares this session and binds it), so every one of their queries is tenant-scoped."""
+    return session
+
+
 # Optional feature modules: (package, url prefix)
 FEATURES = [("overlap", "/api/overlap"), ("delivery", "/api/delivery")]
 for pkg, prefix in FEATURES:
@@ -118,8 +125,8 @@ for pkg, prefix in FEATURES:
         if e.name != pkg:
             raise
         continue
-    if hasattr(mod, "get_session"):
-        app.dependency_overrides[mod.get_session] = get_session
+    if hasattr(mod, "get_session") and mod.get_session is not get_session:
+        app.dependency_overrides[mod.get_session] = tenant_session
     if hasattr(mod, "get_viewer"):
         app.dependency_overrides[mod.get_viewer] = overlap_viewer
     app.include_router(mod.router, prefix=prefix)

@@ -40,9 +40,9 @@ def test_stale_pending_evaluations_marked_failed(client):
     assert r.status_code in (200, 201), r.text
     iid = r.json()["idea"]["id"]
     with Session(engine) as s:
-        ev = Evaluation(idea_id=iid, revision=1, requested_provider="auto", status="pending",
+        ev = Evaluation(idea_id=iid, revision=1, requested_provider="auto", status="pending", tenant_id="t-corvanta",
                         created_at=utcnow() - timedelta(minutes=30))
-        fresh = Evaluation(idea_id=iid, revision=1, requested_provider="auto", status="pending")
+        fresh = Evaluation(idea_id=iid, revision=1, requested_provider="auto", status="pending", tenant_id="t-corvanta")
         s.add(ev); s.add(fresh); s.commit(); s.refresh(ev); s.refresh(fresh)
         assert sweep_stale_pending(s, 10) == 1
         s.refresh(ev); s.refresh(fresh)

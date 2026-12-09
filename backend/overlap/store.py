@@ -12,10 +12,13 @@ from datetime import datetime, timezone
 from typing import Iterator, Optional
 
 from sqlalchemy import text
+from typing import Optional
+
 from sqlmodel import Field, Session, SQLModel, select
 
 
 class IdeaEmbedding(SQLModel, table=True):
+    tenant_id: Optional[str] = Field(default=None, index=True)  # owning tenant; set by the host app (null only in the stand-alone demo)
     __tablename__ = "idea_embedding"
     idea_id: str = Field(primary_key=True)
     provider: str = Field(primary_key=True)   # e.g. "gemini:gemini-embedding-001"
@@ -29,6 +32,7 @@ class IdeaLink(SQLModel, table=True):
     kind = "related"     : user linked two ideas that stay separate
            "merged_into" : source_id was merged into target_id (the new combined idea)
     """
+    tenant_id: Optional[str] = Field(default=None, index=True)  # owning tenant; set by the host app (null only in the stand-alone demo)
     __tablename__ = "idea_link"
     id: Optional[int] = Field(default=None, primary_key=True)
     source_id: str = Field(index=True)
@@ -73,21 +77,39 @@ def text_hash(t: str) -> str:
     return hashlib.sha256(t.encode()).hexdigest()[:16]
 
 
+def _tenant(session: Session) -> Optional[str]:
+    """Tenant bound by the host app (raw SQL is not covered by its automatic filter, so filter here).
+    Fails closed in a request session with no tenant; None only in the stand-alone demo."""
+    t = session.info.get("tenant_id")
+    if not t and session.info.get("tenant_required"):
+        raise RuntimeError("No tenant bound to this request")
+    return t
+
+
+def _scope(session: Session) -> tuple[str, dict]:
+    t = _tenant(session)
+    return (" WHERE tenant_id = :tenant", {"tenant": t}) if t else ("", {})
+
+
 def load_ideas(session: Session) -> list[IdeaRow]:
+    where, params = _scope(session)
     rows = session.exec(text(
-        "SELECT id, title, department, description, expected_impact, status, submitter FROM idea"
-    )).all()
+        "SELECT id, title, department, description, expected_impact, status, submitter FROM idea" + where
+    ).bindparams(**params)).all()
     return [IdeaRow(*r) for r in rows]
 
 
 def load_idea(session: Session, idea_id: str) -> Optional[IdeaRow]:
+    where, params = _scope(session)
+    where = (where + " AND id = :id") if where else " WHERE id = :id"
     r = session.exec(text(
-        "SELECT id, title, department, description, expected_impact, status, submitter FROM idea WHERE id = :id"
-    ).bindparams(id=idea_id)).first()
+        "SELECT id, title, department, description, expected_impact, status, submitter FROM idea" + where
+    ).bindparams(id=idea_id, **params)).first()
     return IdeaRow(*r) if r else None
 
 
 def next_idea_id(session: Session) -> str:
+    # Ids are unique across tenants (primary key), so this counter reads every tenant on purpose.
     ids = [r[0] for r in session.exec(text("SELECT id FROM idea")).all()]
     nums = [int(m.group(1)) for i in ids if (m := re.fullmatch(r"IDEA-(\d+)", i or ""))]
     return f"IDEA-{(max(nums) if nums else 0) + 1:03d}"
@@ -97,12 +119,14 @@ def insert_idea(session: Session, *, title: str, department: str, description: s
                 expected_impact: str, submitter: str) -> str:
     new_id = next_idea_id(session)
     now = datetime.now(timezone.utc)
+    t = _tenant(session)
+    cols, vals, extra = ("tenant_id, ", ":tenant, ", {"tenant": t}) if t else ("", "", {})
     session.exec(text(
-        "INSERT INTO idea (id, title, department, description, expected_impact, status, revision, "
-        "submitter, created_at, updated_at) VALUES (:id, :title, :dept, :desc, :impact, 'Submitted', 1, "
+        f"INSERT INTO idea ({cols}id, title, department, description, expected_impact, status, revision, "
+        f"submitter, created_at, updated_at) VALUES ({vals}:id, :title, :dept, :desc, :impact, 'Submitted', 1, "
         ":sub, :now, :now)"
     ).bindparams(id=new_id, title=title, dept=department, desc=description, impact=expected_impact,
-                 sub=submitter, now=now))
+                 sub=submitter, now=now, **extra))
     return new_id
 
 

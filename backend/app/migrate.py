@@ -113,15 +113,19 @@ def migrate(engine, url: str) -> list[str]:
         tables = set(inspect(conn).get_table_names())
         legacy = bool(tables - {"alembic_version"}) and "alembic_version" not in tables
         if legacy:
-            # Built by create_all before migrations existed: it must match the baseline exactly.
-            diff = _baseline_diff(engine)
-            if diff:
-                raise MigrationError(
-                    "This database was created before migrations and does not match the baseline schema, "
-                    "so it was not changed. Differences: " + "; ".join(map(str, diff[:10])))
-            command.stamp(_config(conn), BASELINE)
+            # Built by create_all before migrations existed. Stamp the revision it matches; never guess.
+            if not schema_diff(conn):
+                target = "head"  # already the current schema
+            else:
+                diff = _baseline_diff(engine)
+                if diff:
+                    raise MigrationError(
+                        "This database was created before migrations and does not match the baseline schema, "
+                        "so it was not changed. Differences: " + "; ".join(map(str, diff[:10])))
+                target = BASELINE
+            command.stamp(_config(conn), target)
             conn.commit()
-            log.warning("Existing database stamped as %s (no data changed)", BASELINE)
+            log.warning("Existing database stamped as %s (no data changed)", target)
         pending = _pending(conn)
 
     if not pending:

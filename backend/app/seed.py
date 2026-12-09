@@ -18,8 +18,9 @@ from sqlmodel import Session, select
 from .auth import grant
 from .evaluation.providers import PROVIDERS
 from .evaluation.service import idea_fields, score_note, store_report
-from .models import (Decision, Evaluation, HistoryEvent, Idea, IdeaRevision, ReviewAssignment, Role, Status, User,
-                     utcnow)
+from .models import (Decision, Evaluation, HistoryEvent, Idea, IdeaRevision, ReviewAssignment, Role, Status, Tenant,
+                     User, utcnow)
+from .tenancy import bind_tenant
 from .company import active_profile, as_dict
 from .config import AI_ACTOR
 from .policy import active_policy, compute_route
@@ -122,8 +123,21 @@ def seed_users(session: Session) -> None:
     active_profile(session)
 
 
+# The demo tenant: a fictional company, clearly labelled, holding all sample data.
+DEMO_TENANT_ID = "t-corvanta"
+DEMO_TENANT_NAME = "Corvanta Technologies (fictional demo)"
+
+
+def ensure_demo_tenant(session: Session) -> None:
+    if not session.get(Tenant, DEMO_TENANT_ID):
+        session.add(Tenant(id=DEMO_TENANT_ID, name=DEMO_TENANT_NAME, is_demo=True))
+        session.commit()
+    bind_tenant(session, DEMO_TENANT_ID)
+
+
 def seed(session: Session, mode: str) -> bool:
-    """Returns True if sample ideas were inserted."""
+    """Returns True if sample ideas were inserted. Everything goes into the demo tenant."""
+    ensure_demo_tenant(session)
     seed_users(session)
     if mode == "none" or session.exec(select(Idea)).first():
         return False

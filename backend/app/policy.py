@@ -27,8 +27,10 @@ RISK_LEVELS = ("low", "medium", "high")
 def active_policy(session: Session) -> ApprovalPolicy:
     p = session.exec(select(ApprovalPolicy).order_by(ApprovalPolicy.version.desc())).first()
     if not p:
-        p = ApprovalPolicy(version=1, threshold_inr=DEFAULT_THRESHOLD_INR,
-                           note="POC default (fictional example threshold)")
+        from .company import is_demo_tenant
+        note = ("POC default (fictional example threshold)" if is_demo_tenant(session) else
+                "UNCONFIRMED example threshold from the POC: an administrator must review and set this policy")
+        p = ApprovalPolicy(version=1, threshold_inr=DEFAULT_THRESHOLD_INR, note=note)
         session.add(p)
         session.commit()
         session.refresh(p)

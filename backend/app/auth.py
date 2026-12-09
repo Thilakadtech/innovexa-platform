@@ -15,7 +15,8 @@ from sqlmodel import Session, select
 
 from .config import TRIAGE_USER_IDS
 from .db import get_session
-from .models import Idea, IdeaAccess, ReviewAssignment, Role, User
+from .models import Idea, IdeaAccess, ReviewAssignment, Role, Tenant, User
+from .tenancy import bind_tenant
 
 
 @dataclass
@@ -25,6 +26,7 @@ class Actor:
     department: str
     roles: set = field(default_factory=set)
     sme_area: Optional[str] = None
+    tenant_id: Optional[str] = None
 
     def has(self, *roles: str) -> bool:
         return bool(self.roles.intersection(roles))
@@ -37,20 +39,26 @@ class Actor:
 
     def public(self) -> dict:
         return {"id": self.id, "name": self.name, "department": self.department,
-                "roles": sorted(self.roles), "sme_area": self.sme_area}
+                "roles": sorted(self.roles), "sme_area": self.sme_area, "tenant_id": self.tenant_id}
 
 
 def actor_from(u: User) -> Actor:
-    return Actor(id=u.id, name=u.name, department=u.department, roles=set(u.roles or []), sme_area=u.sme_area)
+    return Actor(id=u.id, name=u.name, department=u.department, roles=set(u.roles or []), sme_area=u.sme_area,
+                 tenant_id=u.tenant_id)
 
 
 def current_user(x_user_id: Optional[str] = Header(default=None),
                  session: Session = Depends(get_session)) -> Actor:
     if not x_user_id:
         raise HTTPException(401, "Sign in: pick a demo user (X-User-Id header missing)")
-    u = session.get(User, x_user_id.strip())
+    # Sign-in lookup happens before any tenant is known, so it is the one query allowed to skip the filter.
+    u = session.get(User, x_user_id.strip(), execution_options={"skip_tenant": True})
     if not u:
         raise HTTPException(401, f"Unknown user {x_user_id}")
+    t = session.get(Tenant, u.tenant_id)
+    if not t or t.status != "active":
+        raise HTTPException(403, "Your organisation's workspace is not active")
+    bind_tenant(session, u.tenant_id)
     return actor_from(u)
 
 

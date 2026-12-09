@@ -10,6 +10,7 @@ from sqlmodel import Session
 from ..company import active_profile, as_dict, priorities, reference_pattern
 from ..config import AI_ACTOR, AI_FALLBACK_TO_OFFLINE, CRITERIA, DEPARTMENTS, IDEA_TYPE_KEYS, PROMPT_VERSION, RUBRIC_VERSION
 from ..models import Evaluation, HistoryEvent, Idea, utcnow
+from ..tenancy import bind_tenant
 from .providers import PROVIDERS, resolve
 from .schema import AIReport
 
@@ -91,6 +92,7 @@ def run_evaluation(engine, evaluation_id: int, provider: Optional[str] = None, m
     """Background job. Uses its own session. A failure never loses the idea; it can be retried."""
     with Session(engine) as session:
         ev = session.get(Evaluation, evaluation_id)
+        bind_tenant(session, ev.tenant_id)  # the job works only inside the idea's tenant
         idea = session.get(Idea, ev.idea_id)
         profile = as_dict(active_profile(session))
         fields = idea_fields(idea, profile)
@@ -134,7 +136,7 @@ def sweep_stale_pending(session: Session, minutes: int) -> int:
     for ev in stale:
         ev.status, ev.error, ev.completed_at = "failed", "Interrupted (server restarted before the AI finished)", utcnow()
         session.add(ev)
-        session.add(HistoryEvent(idea_id=ev.idea_id, revision=ev.revision, kind="evaluated", actor=AI_ACTOR,
+        session.add(HistoryEvent(tenant_id=ev.tenant_id, idea_id=ev.idea_id, revision=ev.revision, kind="evaluated", actor=AI_ACTOR,
                                  note="AI evaluation was interrupted by a restart. Retry it, or continue with manual review."))
     if stale:
         session.commit()

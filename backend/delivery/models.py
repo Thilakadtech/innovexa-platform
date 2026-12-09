@@ -65,6 +65,7 @@ class InitiativeBase(SQLModel):
 
 
 class Initiative(InitiativeBase, table=True):
+    tenant_id: Optional[str] = Field(default=None, index=True, nullable=False)  # owning tenant (company)
     id: Optional[int] = Field(default=None, primary_key=True)
     health: Health = Health.not_started
     stage: str = "planning"  # planning | in_implementation | implemented
@@ -123,6 +124,7 @@ class MilestoneBase(SQLModel):
 
 
 class Milestone(MilestoneBase, table=True):
+    tenant_id: Optional[str] = Field(default=None, index=True, nullable=False)  # owning tenant (company)
     id: Optional[int] = Field(default=None, primary_key=True)
     initiative_id: int = Field(foreign_key="initiative.id", ondelete="CASCADE")
     initiative: Optional[Initiative] = Relationship(back_populates="milestones")
@@ -148,6 +150,7 @@ class StatusUpdateBase(SQLModel):
 
 
 class StatusUpdate(StatusUpdateBase, table=True):
+    tenant_id: Optional[str] = Field(default=None, index=True, nullable=False)  # owning tenant (company)
     id: Optional[int] = Field(default=None, primary_key=True)
     author: str = ""
     initiative_id: int = Field(foreign_key="initiative.id", ondelete="CASCADE")
@@ -180,6 +183,7 @@ class ImpactMetricBase(SQLModel):
 
 
 class ImpactMetric(ImpactMetricBase, table=True):
+    tenant_id: Optional[str] = Field(default=None, index=True, nullable=False)  # owning tenant (company)
     id: Optional[int] = Field(default=None, primary_key=True)
     initiative_id: int = Field(foreign_key="initiative.id", ondelete="CASCADE")
     initiative: Optional[Initiative] = Relationship(back_populates="metrics")
@@ -199,6 +203,7 @@ class MeasurementBase(SQLModel):
 
 
 class Measurement(MeasurementBase, table=True):
+    tenant_id: Optional[str] = Field(default=None, index=True, nullable=False)  # owning tenant (company)
     id: Optional[int] = Field(default=None, primary_key=True)
     metric_id: int = Field(foreign_key="impactmetric.id", ondelete="CASCADE")
     metric: Optional[ImpactMetric] = Relationship(back_populates="measurements")

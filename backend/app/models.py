@@ -50,8 +50,19 @@ class Role:
               LDR: "Leadership", OWN: "Implementation owner", ADM: "Administrator"}
 
 
+class Tenant(SQLModel, table=True):
+    """A customer company. Every business record carries tenant_id and is only ever read
+    or written inside its own tenant (enforced server-side in app/tenancy.py)."""
+    id: str = Field(primary_key=True)  # t-corvanta
+    name: str
+    status: str = "active"  # active | suspended
+    is_demo: bool = False  # demo tenants hold fictional data only and are labelled in the UI
+    created_at: datetime = Field(default_factory=utcnow)
+
+
 class User(SQLModel, table=True):
     """Seeded fictional identity. Roles are resolved server-side from here, never from the client."""
+    tenant_id: Optional[str] = Field(default=None, index=True, nullable=False)  # owning tenant (company)
     id: str = Field(primary_key=True)  # u-rahul
     name: str
     department: str
@@ -61,6 +72,7 @@ class User(SQLModel, table=True):
 
 
 class Idea(SQLModel, table=True):
+    tenant_id: Optional[str] = Field(default=None, index=True, nullable=False)  # owning tenant (company)
     id: str = Field(primary_key=True)  # IDEA-001
     title: str
     department: str
@@ -88,6 +100,7 @@ class Idea(SQLModel, table=True):
 
 class IdeaRevision(SQLModel, table=True):
     """Snapshot of the submitter's fields for every revision (originals are preserved)."""
+    tenant_id: Optional[str] = Field(default=None, index=True, nullable=False)  # owning tenant (company)
     id: Optional[int] = Field(default=None, primary_key=True)
     idea_id: str = Field(index=True)
     revision: int
@@ -104,6 +117,7 @@ class IdeaRevision(SQLModel, table=True):
 
 class IdeaAccess(SQLModel, table=True):
     """Explicit grant to a sensitive idea (PRD record-level rules)."""
+    tenant_id: Optional[str] = Field(default=None, index=True, nullable=False)  # owning tenant (company)
     id: Optional[int] = Field(default=None, primary_key=True)
     idea_id: str = Field(index=True)
     user_id: str = Field(index=True)
@@ -112,6 +126,7 @@ class IdeaAccess(SQLModel, table=True):
 
 
 class Evaluation(SQLModel, table=True):
+    tenant_id: Optional[str] = Field(default=None, index=True, nullable=False)  # owning tenant (company)
     id: Optional[int] = Field(default=None, primary_key=True)
     idea_id: str = Field(index=True)
     revision: int
@@ -132,6 +147,7 @@ class Evaluation(SQLModel, table=True):
 
 class ReviewAssignment(SQLModel, table=True):
     """One department's (or specialist's) independent review of an idea (PRD FR-10)."""
+    tenant_id: Optional[str] = Field(default=None, index=True, nullable=False)  # owning tenant (company)
     id: Optional[int] = Field(default=None, primary_key=True)
     idea_id: str = Field(index=True)
     kind: str = "department"  # department | sme
@@ -152,6 +168,7 @@ class ReviewAssignment(SQLModel, table=True):
 
 class ApprovalPolicy(SQLModel, table=True):
     """Versioned approval rule. Only the newest version is active; old versions stay for history."""
+    tenant_id: Optional[str] = Field(default=None, primary_key=True)  # owning tenant (company)
     version: int = Field(primary_key=True)
     threshold_inr: float
     note: Optional[str] = None
@@ -162,6 +179,7 @@ class ApprovalPolicy(SQLModel, table=True):
 class CompanyProfile(SQLModel, table=True):
     """Versioned company context every evaluation is judged against (admin-editable).
     Only the newest version is active; each evaluation records the version it used."""
+    tenant_id: Optional[str] = Field(default=None, primary_key=True)  # owning tenant (company)
     version: int = Field(primary_key=True)
     name: str
     industry: str
@@ -178,6 +196,7 @@ class CompanyProfile(SQLModel, table=True):
 
 class Decision(SQLModel, table=True):
     """Human decision with the policy version and route it was made under (PRD FR-13)."""
+    tenant_id: Optional[str] = Field(default=None, index=True, nullable=False)  # owning tenant (company)
     id: Optional[int] = Field(default=None, primary_key=True)
     idea_id: str = Field(index=True)
     revision: int
@@ -193,6 +212,7 @@ class Decision(SQLModel, table=True):
 
 
 class Comment(SQLModel, table=True):
+    tenant_id: Optional[str] = Field(default=None, index=True, nullable=False)  # owning tenant (company)
     id: Optional[int] = Field(default=None, primary_key=True)
     idea_id: str = Field(index=True)
     revision: int
@@ -206,6 +226,7 @@ class Comment(SQLModel, table=True):
 class HistoryEvent(SQLModel, table=True):
     """Audit trail (PRD FR-20): submissions, revisions, AI runs, routing, reviews, links,
     policy changes, decisions, ownership and verification."""
+    tenant_id: Optional[str] = Field(default=None, index=True, nullable=False)  # owning tenant (company)
     id: Optional[int] = Field(default=None, primary_key=True)
     idea_id: Optional[str] = Field(default=None, index=True)  # None for system events (policy changes)
     revision: int = 0
@@ -221,5 +242,6 @@ class HistoryEvent(SQLModel, table=True):
 
 class AppSetting(SQLModel, table=True):
     """Small key/value store, e.g. the default AI provider chosen by an admin in the UI."""
+    tenant_id: Optional[str] = Field(default=None, primary_key=True)  # owning tenant (company)
     key: str = Field(primary_key=True)
     value: Optional[str] = None

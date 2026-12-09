@@ -55,10 +55,33 @@ FIELDS = ("name", "industry", "about", "domains", "products_services", "clients_
           "constraints")
 
 
+def is_demo_tenant(session: Session) -> bool:
+    from .models import Tenant
+    from .tenancy import current_tenant
+    t = session.get(Tenant, current_tenant(session))
+    return bool(t and t.is_demo)
+
+
+def empty_profile(session: Session) -> dict:
+    from .models import Tenant
+    from .tenancy import current_tenant
+    t = session.get(Tenant, current_tenant(session))
+    return {"name": t.name if t else "Your company", "industry": "Not set yet",
+            "about": "Company profile not set up yet. An administrator should describe the company, its products, "
+                     "clients and strategic priorities before AI evaluations rely on it.",
+            "domains": [], "products_services": [], "clients_markets": None, "strategic_priorities": [],
+            "constraints": None}
+
+
 def active_profile(session: Session) -> CompanyProfile:
     p = session.exec(select(CompanyProfile).order_by(CompanyProfile.version.desc())).first()
     if not p:
-        p = CompanyProfile(version=1, note="Seeded demo profile (fictional company)", **DEFAULT_PROFILE)
+        if is_demo_tenant(session):
+            p = CompanyProfile(version=1, note="Seeded demo profile (fictional company)", **DEFAULT_PROFILE)
+        else:
+            # A real customer starts empty: company facts are never invented (master prompt).
+            p = CompanyProfile(version=1, note="Empty template: an administrator must fill this in",
+                               **empty_profile(session))
         session.add(p)
         session.commit()
         session.refresh(p)
