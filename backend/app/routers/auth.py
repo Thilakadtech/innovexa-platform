@@ -65,22 +65,60 @@ def login(body: LoginIn, request: Request, response: Response, session: Session 
     u = session.exec(select(User).where(User.email == email).execution_options(skip_tenant=True)).first()
     ok = verify_password(body.password, u.password_hash if u else None)
     t = session.get(Tenant, u.tenant_id) if u else None
-    if not ok or not u.is_active or not t or t.status != "active":
+    if not ok or not u.is_active or not t or t.status not in ("active", "pending_setup"):
         _failures[key].append(time.monotonic())
         raise HTTPException(401, "Email or password is incorrect")
     _failures.pop(key, None)
+    return _start_session(u, t, request, response, session, "Password sign-in")
+
+
+def _start_session(u: User, t: Tenant, request: Request, response: Response, session: Session, note: str) -> dict:
     token = new_token()
     session.add(AuthSession(token_hash=token_hash(token), user_id=u.id,
                             expires_at=utcnow() + timedelta(hours=SESSION_HOURS),
                             ip=request.client.host if request.client else None,
                             user_agent=(request.headers.get("user-agent") or "")[:300]))
     bind_tenant(session, u.tenant_id)
-    audit(session, "signed_in", u.name, actor_id=u.id, note="Password sign-in")
+    audit(session, "signed_in", u.name, actor_id=u.id, note=note)
     session.commit()
     response.set_cookie(SESSION_COOKIE, token, httponly=True, samesite="lax", secure=COOKIE_SECURE,
                         max_age=int(SESSION_HOURS * 3600), path="/")
     return {"id": u.id, "name": u.name, "department": u.department, "title": u.title, "roles": u.roles,
-            "tenant_id": u.tenant_id, "tenant_name": t.name}
+            "tenant_id": u.tenant_id, "tenant_name": t.name, "tenant_status": t.status}
+
+
+class AcceptIn(BaseModel):
+    token: str = Field(max_length=200)
+    password: str = Field(max_length=1024)
+
+
+def _invited(session: Session, token: str) -> tuple[User, Tenant]:
+    u = session.exec(select(User).where(User.invite_token_hash == token_hash(token))
+                     .execution_options(skip_tenant=True)).first()
+    t = session.get(Tenant, u.tenant_id) if u else None
+    exp = u.invite_expires_at.replace(tzinfo=None) if u and u.invite_expires_at else None
+    if not u or not t or not u.is_active or u.password_hash or not exp or exp <= utcnow().replace(tzinfo=None) \
+            or t.status not in ("active", "pending_setup"):
+        raise HTTPException(404, "This invitation link is not valid or has expired. Ask your administrator for a new one.")
+    return u, t
+
+
+@router.get("/invite")
+def invite_info(token: str, session: Session = Depends(get_session)):
+    u, t = _invited(session, token)
+    return {"name": u.name, "email": u.email, "tenant_name": t.name, "password_min_length": PASSWORD_MIN_LENGTH}
+
+
+@router.post("/accept")
+def accept_invite(body: AcceptIn, request: Request, response: Response, session: Session = Depends(get_session)):
+    """The invited person chooses a password; the one-time link stops working and they are signed in."""
+    u, t = _invited(session, body.token)
+    if problem := password_problem(body.password, PASSWORD_MIN_LENGTH):
+        raise HTTPException(422, problem)
+    u.password_hash = hash_password(body.password)
+    u.invite_token_hash, u.invite_expires_at = None, None
+    session.add(u)
+    return _start_session(u, t, request, response, session, "Accepted invitation")
 
 
 @router.post("/logout")

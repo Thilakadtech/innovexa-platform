@@ -55,8 +55,10 @@ class Tenant(SQLModel, table=True):
     or written inside its own tenant (enforced server-side in app/tenancy.py)."""
     id: str = Field(primary_key=True)  # t-corvanta
     name: str
-    status: str = "active"  # active | suspended
+    status: str = "active"  # pending_setup | active | suspended (onboarding spec section 4/11)
     is_demo: bool = False  # demo tenants hold fictional data only and are labelled in the UI
+    activated_at: Optional[datetime] = None
+    activated_by: Optional[str] = None
     created_at: datetime = Field(default_factory=utcnow)
 
 
@@ -83,7 +85,11 @@ class User(SQLModel, table=True):
     # Pilot sign-in (D-02). Demo identities have no email/password and can only be used in DEMO_MODE.
     email: Optional[str] = Field(default=None, unique=True, index=True)  # stored lower-case
     password_hash: Optional[str] = None
-    is_active: bool = True
+    is_active: bool = True  # False = suspended membership (history and authorship are kept)
+    # Invitation: only the hash of the one-time link token is stored.
+    invite_token_hash: Optional[str] = Field(default=None, index=True)
+    invite_expires_at: Optional[datetime] = None
+    invited_by: Optional[str] = None
 
 
 class Idea(SQLModel, table=True):

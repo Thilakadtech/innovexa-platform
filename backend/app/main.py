@@ -17,7 +17,7 @@ from .config import AI_STALE_PENDING_MINUTES, APP_NAME, CORS_ORIGINS, DATABASE_U
 from .db import engine, get_session
 from .migrate import migrate
 from .models import Role
-from .routers import admin, auth as auth_routes, ideas
+from .routers import admin, auth as auth_routes, ideas, tenant_admin
 from .seed import seed
 
 log = logging.getLogger("innovexa")
@@ -70,6 +70,7 @@ async def csrf_guard(request, call_next):
 
 app.include_router(auth_routes.router)
 app.include_router(admin.router)
+app.include_router(tenant_admin.router)
 app.include_router(ideas.router)
 
 

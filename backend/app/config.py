@@ -95,3 +95,4 @@ PASSWORD_MIN_LENGTH = int(os.getenv("PASSWORD_MIN_LENGTH", "12"))
 
 # The seeded fictional demo company (all sample data lives here).
 DEMO_TENANT_ID = "t-corvanta"
+INVITE_DAYS = int(os.getenv("INVITE_DAYS", "7"))

@@ -82,8 +82,11 @@ def current_user(request: Request, session: Session = Depends(get_session)) -> A
     if not u.is_active:
         raise HTTPException(401, "This account is disabled")
     t = session.get(Tenant, u.tenant_id)
-    if not t or t.status != "active":
+    if not t or t.status not in ("active", "pending_setup"):
         raise HTTPException(403, "Your organisation's workspace is not active")
+    if t.status == "pending_setup" and Role.ADM not in (u.roles or []):
+        # An unfinished workspace is open to its administrators only (onboarding spec section 4, step 7).
+        raise HTTPException(403, "Your organisation's workspace is still being set up")
     if not request.cookies.get(SESSION_COOKIE) and not t.is_demo:
         raise HTTPException(401, "Please sign in")
     bind_tenant(session, u.tenant_id)

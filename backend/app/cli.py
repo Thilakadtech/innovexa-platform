@@ -48,8 +48,9 @@ def main(argv=None) -> int:
         if args.cmd == "create-tenant":
             if not args.id.startswith("t-") or s.get(Tenant, args.id):
                 print("Tenant id must start with t- and be new", file=sys.stderr); return 1
-            s.add(Tenant(id=args.id, name=args.name)); s.commit()
-            print(f"Created tenant {args.id}. It starts with an empty company profile and an unconfirmed policy.")
+            s.add(Tenant(id=args.id, name=args.name, status="pending_setup")); s.commit()
+            print(f"Created tenant {args.id} (pending setup). It starts with an empty company profile and an "
+                  "unconfirmed policy; only its administrators can sign in until an administrator launches it.")
             return 0
         if args.cmd == "create-user":
             roles = [r.strip().upper() for r in args.roles.split(",") if r.strip()]
