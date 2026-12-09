@@ -344,7 +344,9 @@ class RubricIn(BaseModel):
 @router.get("/rubric")
 def get_rubric(user: Actor = Depends(current_user), session: Session = Depends(get_session)):
     vs = rubric_versions(session)
-    return {"active": vs[-1], "versions": vs}
+    # Programme rubrics (prog-<key>-v<n>), so assessments scored with them can show their criteria and weights.
+    pv = [_prog.find_rubric(session, _prog.rubric_id(p)) for p in _prog.all_rows(session)]
+    return {"active": vs[-1], "versions": vs, "programme_versions": [v for v in pv if v]}
 
 
 @router.put("/rubric")

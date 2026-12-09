@@ -23,6 +23,25 @@ export interface IdeaDetails {
   target_customer?: string | null
   market_opportunity?: string | null
   revenue_model?: string | null
+  // Stage-aware submission (Innovation-to-Impact)
+  completed_work?: string | null
+  remaining_work?: string | null
+  technologies?: string | null
+  effort_invested?: string | null
+  results?: string | null
+  limitations?: string | null
+  risks_dependencies?: string | null
+  security_notes?: string | null
+  poc_description?: string | null
+  technical_approach?: string | null
+  what_works?: string | null
+  tested?: string | null
+  test_results?: string | null
+  deployment_status?: string | null
+  adoption?: string | null
+  measured_results?: string | null
+  demo_link?: string | null
+  repo_link?: string | null
 }
 
 export type IdeaType = "internal_improvement" | "new_product" | "new_revenue" | "product_improvement" | "client_improvement"
@@ -58,6 +77,12 @@ export interface Idea {
   routing_confirmed_by: string | null
   created_at: string
   updated_at: string
+  maturity_stage?: number | null
+  pathway?: "new_idea" | "fast_track" | null
+  categories?: string[] | null
+  programme_key?: string | null
+  programme_version?: number | null
+  programme_status?: string | null
 }
 
 export interface IdeaSummary {
@@ -320,6 +345,7 @@ export interface Action {
 }
 
 export interface IdeaDetail {
+  innovation?: import("./innovation").InnovationView
   idea: Idea
   evaluation: Evaluation | null
   evaluations: Evaluation[]

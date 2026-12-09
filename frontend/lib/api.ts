@@ -13,6 +13,10 @@ export type SessionUser = Pick<User, "id" | "name" | "department" | "roles" | "t
   tenant_status?: string | null
   /** true when someone reports to this person: they review and approve their team's ideas */
   is_manager?: boolean
+  /** true when this person sits on an innovation programme's review panel */
+  is_panel?: boolean
+  /** innovation programmes open for submissions in this company */
+  programmes_open?: { key: string; name: string }[]
 }
 
 const KEY = "idealoop.user.v2"

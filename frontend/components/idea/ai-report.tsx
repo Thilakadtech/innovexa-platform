@@ -57,8 +57,9 @@ export function AIReportCard({ evaluation, evaluations, ideaId, canRerun, canAcc
   }, [])
   const [rubrics, setRubrics] = useState<Record<string, Record<string, { label: string; weight: number; anchors?: string[] }>>>({})
   useEffect(() => {
-    apiFetch<{ versions: { version: string; criteria: { key: string; label: string; weight: number; anchors?: string[] }[] }[] }>("/api/rubric")
-      .then((r) => setRubrics(Object.fromEntries(r.versions.map((v) => [v.version, Object.fromEntries(v.criteria.map((c) => [c.key, c]))]))))
+    type V = { version: string; criteria: { key: string; label: string; weight: number; anchors?: string[] }[] }
+    apiFetch<{ versions: V[]; programme_versions?: V[] }>("/api/rubric")
+      .then((r) => setRubrics(Object.fromEntries([...r.versions, ...(r.programme_versions ?? [])].map((v) => [v.version, Object.fromEntries(v.criteria.map((c) => [c.key, c]))]))))
       .catch(() => {})
   }, [])
   const ev = evaluations.find((e) => e.id === selectedId) ?? evaluation

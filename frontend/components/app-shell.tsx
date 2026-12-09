@@ -140,9 +140,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   // Keep the workspace status fresh (e.g. setup finished in another tab), so menus and home follow it.
   useEffect(() => {
     if (!user || isPublic) return
-    apiFetch<{ tenant_status?: string | null; is_manager?: boolean }>("/api/me").then((m) => {
-      if ((m.tenant_status ?? null) !== (user.tenant_status ?? null) || !!m.is_manager !== !!user.is_manager)
-        setSession({ ...user, tenant_status: m.tenant_status ?? null, is_manager: !!m.is_manager })
+    apiFetch<{ tenant_status?: string | null; is_manager?: boolean; is_panel?: boolean; programmes_open?: { key: string; name: string }[] }>("/api/me").then((m) => {
+      const open = JSON.stringify(m.programmes_open ?? [])
+      if ((m.tenant_status ?? null) !== (user.tenant_status ?? null) || !!m.is_manager !== !!user.is_manager
+          || !!m.is_panel !== !!user.is_panel || open !== JSON.stringify(user.programmes_open ?? []))
+        setSession({ ...user, tenant_status: m.tenant_status ?? null, is_manager: !!m.is_manager, is_panel: !!m.is_panel,
+          programmes_open: m.programmes_open ?? [] })
     }).catch(() => {})
   }, [user, isPublic])
 

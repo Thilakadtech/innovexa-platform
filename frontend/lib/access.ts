@@ -15,6 +15,8 @@ export const can = {
   explore: worksWithIdeas,
   review: (u: SessionUser) => hasRole(u, "REV", "SME", "DEP", "LDR") || (!!u.is_manager && worksWithIdeas(u)),
   duplicates: (u: SessionUser) => hasRole(u, "REV"),
+  // Innovation programme panel (named members in the programme's configuration); leadership can watch the queue.
+  panel: (u: SessionUser) => !!u.is_panel || hasRole(u, "LDR"),
   // Every employee can own a project once their idea is approved, so everyone with ideas sees Initiatives.
   delivery: worksWithIdeas,
   admin: (u: SessionUser) => hasRole(u, "ADM"),
@@ -28,6 +30,7 @@ const ROUTES: [string, (u: SessionUser) => boolean, string][] = [
   ["/employee", can.submit, "Only people with the Employee role have their own ideas."],
   ["/ideas", can.explore, "Your roles don't include working with ideas."],
   ["/manager", can.review, "The review queue is for managers, reviewers, specialists and approvers."],
+  ["/panel", can.panel, "The innovation panel queue is for programme panel members."],
   ["/overlap", can.duplicates, "Duplicates are handled by reviewers."],
   ["/delivery", can.delivery, "Your roles don't include working with ideas."],
   ["/settings", can.admin, "Settings are for company administrators."],
@@ -52,5 +55,5 @@ export const ROLE_MATRIX: { area: string; roles: RoleCode[] }[] = [
   { area: "Approve for their department when there is no manager", roles: ["DEP"] },
   { area: "Approve ideas above the budget limit", roles: ["LDR"] },
   { area: "Own projects handed to them by an approver", roles: ["OWN"] },
-  { area: "Company settings, people, AI model", roles: ["ADM"] },
+  { area: "Company settings, people, AI model, innovation programmes", roles: ["ADM"] },
 ]

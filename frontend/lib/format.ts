@@ -7,6 +7,9 @@ export const CRITERION_LABELS: Record<string, string> = {
   cost_effectiveness: "Cost effectiveness",
   effort: "Effort",
   risk: "Risk",
+  business_value: "Business value",
+  reusability: "Reusability",
+  clarity: "Clarity",
 }
 export const CRITERION_WEIGHTS: Record<string, number> = {
   impact: 25, alignment: 20, feasibility: 20, cost_effectiveness: 15, effort: 10, risk: 10,

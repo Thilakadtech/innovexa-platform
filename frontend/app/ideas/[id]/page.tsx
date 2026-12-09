@@ -12,6 +12,7 @@ import { FileList } from "@/components/file-drop"
 import { AIReportCard, type CoachSuggestion } from "@/components/idea/ai-report"
 import { canValidateProblem } from "@/components/idea/assessment-sections"
 import { DecisionPanel } from "@/components/idea/decision-panel"
+import { MaturityCard, ProgrammeCard } from "@/components/idea/innovation-card"
 import { CommentsCard, HistoryCard } from "@/components/idea/discussion"
 import { IdeaForm, ideaPayload, ideaValid, type IdeaFields } from "@/components/idea/idea-form"
 import { ReviewsCard, RouteCard } from "@/components/idea/review-panel"
@@ -33,6 +34,12 @@ import { cn } from "@/lib/utils"
 
 const DETAIL_LABELS: Record<string, string> = {
   problem: "Problem", solution: "Proposed solution", affected_people: "Who is affected", evidence: "Evidence",
+  technical_approach: "Design or technical approach", completed_work: "Already done", remaining_work: "What remains",
+  technologies: "Technologies used", poc_description: "The POC or solution", what_works: "What works today",
+  demo_link: "Demo link", repo_link: "Repository link", tested: "What has been tested", test_results: "Test results",
+  limitations: "Known limitations", effort_invested: "Effort invested", results: "Results or observations",
+  deployment_status: "Deployment status", adoption: "Users and adoption", measured_results: "Measured results (owner-reported)",
+  risks_dependencies: "Risks and dependencies", security_notes: "Security and customer data",
 }
 const GROWTH_LABELS: Record<string, string> = {
   target_customer: "Who it is for", market_opportunity: "Why there is demand", revenue_model: "How it earns revenue",
@@ -73,7 +80,7 @@ export default function IdeaPage() {
   const [error, setError] = useState("")
   const [coach, setCoach] = useState<CoachSuggestion | null>(null)
   const [editing, setEditing] = useState(false)
-  const [tab, setTab] = useState("overview")
+  const [tab, setTab] = useState(() => search.get("tab") ?? "overview")
   const reviseRef = useRef<HTMLDivElement>(null)
 
   const load = useCallback(() => apiFetch<IdeaDetail>(`/api/ideas/${id}`).then(setD).catch((e) => setError(e.message)), [id])
@@ -179,6 +186,7 @@ export default function IdeaPage() {
               {[
                 ["overview", "Overview", null],
                 ["ai", "AI", d.evaluation?.status === "pending" ? "…" : null],
+                ...(d.innovation?.programme ? [["programme", "Programme", d.innovation.programme.can_decide && !d.innovation.programme.decisions.length ? "!" : null]] : []),
                 ["reviews", "Reviews", pendingReviews || null],
                 ["discussion", "Discussion", d.comments.length || null],
                 ["activity", "Activity", null],
@@ -235,6 +243,7 @@ export default function IdeaPage() {
                   )}
                 </CardContent>
               </Card>
+              {d.innovation && (d.innovation.maturity_stage || d.innovation.programme || d.innovation.contributors.length > 1) && <MaturityCard detail={d} onChanged={load} />}
               {!!d.attachments?.length && (
                 <Card className="gap-3 py-5">
                   <CardHeader className="px-5 sm:px-6"><CardTitle className="flex items-center gap-2 text-base"><Paperclip className="size-4" /> Attachments
@@ -252,6 +261,10 @@ export default function IdeaPage() {
                 original={{ title: i.title, problem: i.details?.problem ?? "", solution: i.details?.solution ?? "" }}
                 evaluation={d.evaluation} evaluations={d.evaluations} ideaId={i.id}
                 canRerun={d.is_submitter || isStaff || hasRole(user, "ADM")} canAccept={d.can_revise} onAccept={startEdit} onChanged={load} />
+            </TabsContent>
+
+            <TabsContent value="programme">
+              <ProgrammeCard detail={d} onChanged={load} />
             </TabsContent>
 
             <TabsContent value="reviews" className="space-y-5">
@@ -428,10 +441,15 @@ function ReviseCard({ detail, coach, onDone, onCancel }: { detail: IdeaDetail; c
   const [value, setValue] = useState<IdeaFields>({
     title: coach?.title ?? i.title, department: i.department, description: i.description,
     expected_impact: i.expected_impact,
-    details: { ...(i.details ?? {}), ...(coach ? { problem: coach.problem, solution: coach.solution } : {}) },
+    details: { ...Object.fromEntries(Object.entries(i.details ?? {}).filter(([k]) => !["maturity_stage", "pathway", "categories"].includes(k))),
+      ...(coach ? { problem: coach.problem, solution: coach.solution } : {}) },
     visibility: i.visibility === "sensitive" ? "sensitive" : "normal",
     idea_type: i.idea_type ?? "",
+    maturity_stage: i.maturity_stage ?? null, categories: i.categories ?? [], contributor_ids: [],
+    confidentiality_ack: true, touches_customer_systems: false,
   })
+  const prog = detail.innovation?.programme
+  const programme = prog ? { name: prog.name, config: { categories: prog.categories, rules: prog.rules } } : null
   const [note, setNote] = useState(coach ? "Accepted AI coach suggestions (edited)" : "")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
@@ -443,7 +461,7 @@ function ReviseCard({ detail, coach, onDone, onCancel }: { detail: IdeaDetail; c
     setError("")
     try {
       onDone(await apiFetch<IdeaDetail>(`/api/ideas/${i.id}`, {
-        method: "PUT", body: JSON.stringify({ ...ideaPayload(value), change_note: note || null }),
+        method: "PUT", body: JSON.stringify({ ...ideaPayload(value, { team: false }), change_note: note || null }),
       }))
     } catch (e) {
       setError((e as Error).message)
@@ -463,7 +481,7 @@ function ReviseCard({ detail, coach, onDone, onCancel }: { detail: IdeaDetail; c
           <Alert><AlertTitle>Questions worth answering</AlertTitle>
             <AlertDescription><ul className="list-disc pl-5">{questions.map((q) => <li key={q}>{q}</li>)}</ul></AlertDescription></Alert>
         )}
-        <IdeaForm value={value} onChange={setValue} showSimilar={false} />
+        <IdeaForm value={value} onChange={setValue} showSimilar={false} team={false} programme={programme} />
         <div className="space-y-2">
           <Label htmlFor="note">What changed? (optional)</Label>
           <Input id="note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Named the pilot team and added a baseline" />
@@ -472,7 +490,7 @@ function ReviseCard({ detail, coach, onDone, onCancel }: { detail: IdeaDetail; c
       <CardFooter className="justify-end gap-3">
         {error && <span className="text-destructive text-sm">{error}</span>}
         <Button variant="ghost" onClick={onCancel}>Cancel</Button>
-        <Button onClick={save} disabled={!ideaValid(value) || busy}>{busy ? "Saving…" : resubmit ? "Resubmit" : "Save new revision"}</Button>
+        <Button onClick={save} disabled={!ideaValid(value, programme) || busy}>{busy ? "Saving…" : resubmit ? "Resubmit" : "Save new revision"}</Button>
       </CardFooter>
     </Card>
   )

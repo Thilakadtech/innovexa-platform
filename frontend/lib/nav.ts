@@ -1,5 +1,5 @@
 import {
-  BarChart3, Building, Building2, ClipboardList, Copy, History, House, Inbox, Rocket, Scale, Search, Sparkles, Users,
+  BarChart3, Building, Building2, ClipboardList, Copy, Gavel, History, House, Inbox, Rocket, Scale, Search, Sparkles, Trophy, Users,
 } from "lucide-react"
 
 import { can } from "@/lib/access"
@@ -21,6 +21,7 @@ export const NAV: NavGroup[] = [
     label: "Review",
     items: [
       { href: "/manager", label: "Review queue", icon: Inbox, show: can.review, hint: "Ideas waiting for a decision" },
+      { href: "/panel", label: "Innovation panel", icon: Gavel, show: can.panel, hint: "Programme validity, eligibility and rewards" },
       { href: "/overlap", label: "Duplicates", icon: Copy, show: can.duplicates, hint: "Look-alike ideas" },
     ],
   },
@@ -35,6 +36,7 @@ export const NAV: NavGroup[] = [
       { href: "/settings?tab=people", label: "People & roles", icon: Users, show: can.admin },
       { href: "/settings?tab=company", label: "Company profile", icon: Building2, show: can.admin },
       { href: "/settings?tab=policy", label: "Approval policy", icon: Scale, show: can.admin },
+      { href: "/settings?tab=programme", label: "Innovation programme", icon: Trophy, show: can.admin, hint: "Categories, rubric, rules, rewards, panel" },
       { href: "/settings?tab=ai", label: "AI model", icon: Sparkles, show: can.admin },
       { href: "/settings?tab=audit", label: "Audit log", icon: History, show: can.admin },
     ],

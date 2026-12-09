@@ -153,6 +153,7 @@ with sync_playwright() as p:
     def employee_submits():
         emp = accept(state["emma"])
         emp.goto(B + "/submit")
+        emp.get_by_role("radio", name=re.compile("A proposed solution")).click()  # what are you bringing (maturity stage)
         emp.get_by_label(re.compile("Describe your idea")).fill(
             "Auto-pause ad campaigns when a client's budget is nearly spent, so we stop overspending.")
         emp.locator("input[type=file]").first.set_input_files(files=[{"name": "budget-notes.txt", "mimeType": "text/plain",

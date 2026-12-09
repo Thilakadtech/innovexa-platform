@@ -2,7 +2,7 @@
 
 import { useRouter, useSearchParams } from "next/navigation"
 import { Suspense, useEffect, useRef, useState } from "react"
-import { ArrowLeft, Check, Loader2, MessageSquareText, Save, Send, Sparkles, Undo2, UserCheck, X } from "lucide-react"
+import { ArrowLeft, Check, FlaskConical, Lightbulb, Loader2, MessageSquareText, PenTool, Rocket, Save, Search, Send, Sparkles, TestTubes, Trophy, Undo2, UserCheck, X } from "lucide-react"
 
 import { FileDrop } from "@/components/file-drop"
 import { EMPTY_IDEA, IdeaForm, ideaPayload, ideaValid, type IdeaFields } from "@/components/idea/idea-form"
@@ -13,6 +13,7 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Skeleton } from "@/components/ui/skeleton"
 import { apiFetch, getSession, homeFor, type Attachment } from "@/lib/api"
+import { STAGES, isFastTrack, type Programme, type ProgrammeList } from "@/lib/innovation"
 import type { IdeaDetail, IdeaDetails } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
@@ -39,15 +40,20 @@ function merge(v: IdeaFields, d: Draft): IdeaFields {
 }
 
 /** What makes the AI assessment confident: a live checklist, never a gate (only the description is required). */
-function readiness(v: IdeaFields) {
+function readiness(v: IdeaFields, programme: Programme | null) {
   const d = v.details
+  const fast = isFastTrack(v.maturity_stage)
   return [
-    { label: "Describe the idea", done: v.description.trim().length >= 10, required: true },
+    { label: "Describe it", done: v.description.trim().length >= 10, required: true },
     { label: "Say what it changes (impact)", done: v.expected_impact.trim().length >= 5 },
-    { label: "Pick a type", done: !!v.idea_type },
-    { label: "Explain the problem or who benefits", done: !!(d.problem?.trim() || d.affected_people?.trim()) },
+    programme ? { label: "Pick a category", done: v.categories.length > 0 } : { label: "Pick a type", done: !!v.idea_type },
+    fast ? { label: "Show what works (demo, repo or results)", done: !!(d.demo_link?.trim() || d.repo_link?.trim() || d.what_works?.trim() || d.test_results?.trim() || d.measured_results?.trim()) }
+      : { label: "Explain the problem or who benefits", done: !!(d.problem?.trim() || d.affected_people?.trim()) },
+    ...(programme?.config.rules.confidentiality_ack_required ? [{ label: "Confirm no customer data or credentials", done: v.confidentiality_ack, required: true }] : []),
   ]
 }
+
+const BRING_ICONS: Record<number, React.ElementType> = { 1: Search, 2: Lightbulb, 3: PenTool, 4: FlaskConical, 5: TestTubes, 6: Rocket }
 
 export default function SubmitPage() {
   return <Suspense fallback={<Skeleton className="h-96" />}><Submit /></Suspense>
@@ -65,6 +71,13 @@ function Submit() {
     return EMPTY_IDEA
   })
   const [restored] = useState(() => !params.get("text") && typeof window !== "undefined" && !!localStorage.getItem(STORE))
+  const [programme, setProgramme] = useState<Programme | null>(null)
+  useEffect(() => {
+    apiFetch<ProgrammeList>("/api/programmes").then((r) => {
+      const open = r.programmes.filter((p) => p.open)
+      setProgramme(open.length === 1 ? open[0] : null)
+    }).catch(() => {})
+  }, [])
   const [files, setFiles] = useState<Attachment[]>([])
   const [busy, setBusy] = useState(false)
   const [drafting, setDrafting] = useState(false)
@@ -130,7 +143,7 @@ function Submit() {
   }
 
   const clear = () => { localStorage.removeItem(STORE); setValue(EMPTY_IDEA); setFilled(null); setSavedAt(null); setFormKey((k) => k + 1) }
-  const checks = readiness(value)
+  const checks = readiness(value, programme)
   const score = checks.filter((c) => c.done).length
 
   return (
@@ -140,7 +153,7 @@ function Submit() {
           <ArrowLeft className="size-4" /> Back
         </button>
       </nav>
-      <PageHeader title="Share an idea" sub="Write it in your own words. AI adds structure and a first score; people make the decision."
+      <PageHeader title="Share an idea" sub={programme ? `${programme.name}: bring a problem, an idea or something you have already built. AI suggests a first score; the panel decides.` : "Bring a problem, an idea or something you have already built. AI adds structure and a first score; people make the decision."}
         actions={<Button variant="outline" onClick={cancel}><X /> Cancel</Button>} />
       {restored && value.description && (
         <div role="status" className="bg-secondary text-secondary-foreground mb-4 flex flex-wrap items-center gap-2 rounded-xl px-4 py-2.5 text-sm">
@@ -151,6 +164,35 @@ function Submit() {
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
         <Card>
           <CardContent className="space-y-6">
+            <section aria-labelledby="bring-h" className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h2 id="bring-h" className="text-base font-semibold">What are you bringing to Innovexa? <span className="text-destructive">*</span></h2>
+                {programme && <span className="text-muted-foreground hidden items-center gap-1 text-xs sm:flex"><Trophy className="size-3.5" /> {programme.name}</span>}
+              </div>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3" role="radiogroup" aria-labelledby="bring-h">
+                {STAGES.filter((st) => st.bring).map((st) => {
+                  const on = value.maturity_stage === st.stage
+                  const Icon = BRING_ICONS[st.stage]
+                  return (
+                    <button key={st.stage} type="button" role="radio" aria-checked={on}
+                      onClick={() => setValue({ ...value, maturity_stage: st.stage })}
+                      className={cn("relative flex cursor-pointer gap-3 rounded-xl border p-3 text-left text-sm transition-colors", on ? "border-navy bg-card ring-navy ring-1" : "bg-card hover:bg-muted/40")}>
+                      <span className={cn("grid size-9 shrink-0 place-items-center rounded-lg", on ? "bg-navy text-white" : "bg-muted text-navy")}><Icon className="size-4" aria-hidden /></span>
+                      <span className="min-w-0"><span className="block font-medium">{st.bring}</span>
+                        <span className="text-muted-foreground block text-xs">{st.hint}</span></span>
+                      {on && <Check className="bg-navy absolute top-2.5 right-2.5 size-4 rounded-full p-0.5 text-white" aria-hidden />}
+                    </button>
+                  )
+                })}
+              </div>
+              {value.maturity_stage != null && (
+                <p className="text-muted-foreground text-xs">
+                  {isFastTrack(value.maturity_stage)
+                    ? "Fast track: you start where you are. The panel validates your evidence and decides the right reward stage; no need to restart as an idea."
+                    : "New idea journey: you don't need a POC. Problem, idea, review, decision, then POC, pilot and rollout if it's selected."}
+                </p>
+              )}
+            </section>
             <section aria-labelledby="docs-h" className="space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <h2 id="docs-h" className="text-sm font-semibold">Start from a document <span className="text-muted-foreground font-normal">(optional)</span></h2>
@@ -175,7 +217,7 @@ function Submit() {
                 </div>
               )}
             </section>
-            <IdeaForm key={formKey} value={value} onChange={setValue} />
+            <IdeaForm key={formKey} value={value} onChange={setValue} programme={programme} />
           </CardContent>
         </Card>
 
@@ -199,8 +241,8 @@ function Submit() {
                 ))}
               </ul>
               {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
-              <Button size="lg" className="w-full" onClick={submit} disabled={!ideaValid(value) || busy || drafting}>
-                {busy ? <Loader2 className="animate-spin" /> : <Send />} {busy ? "Submitting…" : "Submit idea"}
+              <Button size="lg" className="w-full" onClick={submit} disabled={!ideaValid(value, programme) || busy || drafting || !value.maturity_stage}>
+                {busy ? <Loader2 className="animate-spin" /> : <Send />} {busy ? "Submitting…" : isFastTrack(value.maturity_stage) ? "Submit innovation" : "Submit idea"}
               </Button>
               <Button variant="ghost" className="w-full" onClick={cancel} disabled={busy}>Cancel</Button>
               <p className="text-muted-foreground text-center text-xs" aria-live="polite">
@@ -214,7 +256,8 @@ function Submit() {
               <ol className="space-y-3">
                 {[
                   { icon: Sparkles, t: "AI scores it in seconds", d: "Against your company's priorities, with reasons you can read." },
-                  { icon: UserCheck, t: "A reviewer triages it", d: "They check it and bring in the right experts." },
+                  programme ? { icon: UserCheck, t: "The panel reviews it", d: `Validity, duplicates and the backlog checked; decision target ${programme.config.sla.working_days} working days.` }
+                    : { icon: UserCheck, t: "A reviewer triages it", d: "They check it and bring in the right experts." },
                   { icon: MessageSquareText, t: "You get a decision", d: "Approved, a request for detail, or a clear reason." },
                 ].map((s, i) => (
                   <li key={s.t} className="flex gap-3">

@@ -8,6 +8,7 @@ import { SetupCard } from "@/components/admin/setup"
 import { DepartmentsCard } from "@/components/admin/departments"
 import { AiSettings } from "@/components/admin/ai-settings"
 import { ScoringCard } from "@/components/admin/scoring"
+import { ProgrammeSettings } from "@/components/admin/programme"
 import { PageHeader } from "@/components/page-header"
 import { useSearchParams } from "next/navigation"
 import { fmtDate, inr } from "@/lib/format"
@@ -35,6 +36,7 @@ const SECTIONS: Record<string, { title: string; sub: string; body: () => React.R
   people: { title: "People & roles", sub: "Invite people and choose what each person can do.", body: () => <PeopleCard /> },
   company: { title: "Company profile", sub: "What the AI knows about you, and how ideas are scored.", body: () => <div className="space-y-6"><CompanyProfileCard editable /><ScoringCard /><DepartmentsCard /></div> },
   policy: { title: "Approval policy", sub: "Who decides which ideas. Every change is a new version.", body: () => <PolicySettings /> },
+  programme: { title: "Innovation programme", sub: "Categories, scoring rubric, fair-play rules, rewards, panel and decision SLA. Every save is a new version.", body: () => <ProgrammeSettings /> },
   ai: { title: "AI model", sub: "Connect your own model. Keys are encrypted and stay on the server.", body: () => <AiSettings /> },
   audit: { title: "Audit log", sub: "Every change, who made it and when.", body: () => <AuditLog /> },
 }
