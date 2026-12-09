@@ -1,4 +1,7 @@
-# Innovexa (formerly IdeaLoop AI)
+# innovexa-platform
+Innovexa – Enterprise Innovation Management Platform
+
+_Formerly IdeaLoop AI._
 
 AI-powered enterprise innovation platform: employees submit ideas, AI evaluates them,
 managers review and decide, approved ideas are tracked to measurable impact.
@@ -108,8 +111,37 @@ Every business table has `tenant_id`; isolation is enforced on the server for ev
 - **Setup** tab: checklist and an explicit **Launch workspace** button. A tenant created with `create-tenant` starts *pending setup*: only its administrators can sign in until launch. Launch needs the company profile and approval policy saved by an administrator (starting values are examples, never confirmations), at least one approver (Department head or Leadership) and one Reviewer.
 - **People** tab: invite people (a one-time link, valid `INVITE_DAYS`=7 days, that you send yourself; Innovexa does not send email yet), change departments and roles, suspend or reactivate. Nobody is deleted; suspension signs the person out everywhere. You cannot remove the last administrator or suspend yourself.
 - Invited people open `/accept?token=...`, choose a password and are signed in.
-- Not built yet: self-service company registration (needs email verification), bulk import, tenant-editable departments, AI-assisted document import, platform-admin console.
+- Since built: per-company departments, AI-assisted summaries of uploaded documents, and the platform console (`/platform`) where the Innovexa platform admin creates companies and their first administrator.
+- Not built yet: self-service company registration (needs email verification), bulk import, outbound email.
 
 ## Analytics (KPIs)
 
 KPIs follow the Analytics specification as documented (decision 9 Dec 2026): pipeline, decision turnaround, approval rate, implementation rate, owner coverage and verified impact. Each tile states its cohort with numerator and denominator. Targets stay **provisional** until a department head or leadership approver (not the owner) approves them. The data-quality view lists missing owners and baselines, provisional targets, overdue milestones and verifications; the overdue threshold `VERIFY_OVERDUE_DAYS` (14) is provisional. Real tenants show "Live data"; only the demo tenant is labelled simulated.
+
+## Production-style run (what the pilot PC uses)
+
+```powershell
+# backend (keeps the API on localhost only)
+cd backend
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+# frontend (Next proxies /api to the backend, so leave NEXT_PUBLIC_API_URL empty in frontend/.env.local)
+cd frontend
+npm run build
+npx next start -H 0.0.0.0 -p 3000
+```
+Rebuild the frontend (`npm run build`) after every update.
+
+## Deployment prerequisites and secrets
+
+- Python 3.10+ (tested on 3.13) and Node.js 22.12+.
+- `backend/.env` (copy from `.env.example`). Never commit it.
+- `SECRET_KEY`: encrypts company AI keys stored in the database. If unset, the backend creates `backend/.secret_key`; keep that file (or the env value) safe and backed up, or stored keys cannot be read. Never commit it.
+- `UPLOAD_DIR` (default `backend/uploads/`): idea and company attachments. Back it up with the database.
+- Set `DEMO_MODE=false` and `COOKIE_SECURE=true` behind HTTPS for a real pilot.
+- Not in this repository on purpose: `.env` files, `.secret_key`, databases (`*.db`), backups, uploads, `node_modules`, `.next`, virtual environments.
+
+## Tests
+
+- Backend: `cd backend; pytest -q`
+- Frontend: `cd frontend; npx tsc --noEmit; npm run lint; npm run build` (there are no frontend unit tests yet)
+- End-to-end smoke test (Playwright, needs both servers running with `DEMO_MODE=true`): `python e2e/smoke.py`
