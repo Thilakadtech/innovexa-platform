@@ -3,6 +3,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+os.environ.setdefault("DB_MIGRATIONS", "off")  # tests build tables with create_all; test_migrations covers Alembic
 os.environ.setdefault("TEST_DATABASE_URL", "sqlite:///./test_idealoop.db")
 os.environ["DATABASE_URL"] = os.environ["TEST_DATABASE_URL"]  # never the dev database
 os.environ["SEED_MODE"] = "fresh"

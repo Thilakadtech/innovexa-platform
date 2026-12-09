@@ -13,8 +13,9 @@ from sqlmodel import Session
 
 from .audit import audit
 from .auth import Actor, current_user, hidden_idea_ids
-from .config import AI_STALE_PENDING_MINUTES, APP_NAME, CORS_ORIGINS, DEMO_MODE, SEED_MODE
-from .db import create_db, engine, get_session
+from .config import AI_STALE_PENDING_MINUTES, APP_NAME, CORS_ORIGINS, DATABASE_URL, DEMO_MODE, SEED_MODE
+from .db import engine, get_session
+from .migrate import migrate
 from .models import Role
 from .routers import admin, ideas
 from .seed import seed
@@ -34,10 +35,7 @@ def seed_demo_links(s: Session) -> None:
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    create_db()
-    for mod in loaded.values():
-        if hasattr(mod, "create_tables"):
-            mod.create_tables(engine)
+    migrate(engine, DATABASE_URL)
     with Session(engine) as s:
         inserted = seed(s, SEED_MODE)
         if inserted and SEED_MODE == "demo":

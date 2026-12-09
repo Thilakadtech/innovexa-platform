@@ -74,3 +74,11 @@ and the result says so.
 | `AI_STALE_PENDING_MINUTES` | `10` | On startup, AI evaluations still pending after this long (e.g. after a restart) are marked failed so they can be retried. |
 
 The database file name stays `idealoop_v2.db` so existing local data keeps working.
+
+## Database migrations (Alembic)
+
+The backend applies schema migrations on startup (`backend/app/migrate.py`, scripts in `backend/migrations/`).
+- A database made before migrations existed is checked against the baseline and stamped; no data changes. If it does not match, startup stops and lists the differences.
+- Before applying a migration to a SQLite file, the backend copies it to `<file>.bak-<UTC time>`. To roll back: stop the backend and copy the backup over the database file.
+- On PostgreSQL, pending migrations stop startup unless `DB_AUTO_MIGRATE=true`; take a `pg_dump` first, or run `alembic upgrade head` yourself.
+- Needs the new dependency `alembic` (`pip install -r backend/requirements.txt`).
