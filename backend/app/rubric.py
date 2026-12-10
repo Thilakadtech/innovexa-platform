@@ -18,6 +18,20 @@ BUILTIN_KEYS = {c["key"] for c in CRITERIA}
 DEFAULT_ANCHORS = ["Weak", "Adequate", "Strong"]
 
 
+DEFAULT_DESCRIPTIONS = {c["key"]: c.get("description", "") for c in CRITERIA}
+
+
+def with_default_descriptions(version: Optional[dict]) -> Optional[dict]:
+    """Built-in criteria saved without a "what it measures" text get the default one (read-time only: stored
+    versions are not rewritten). Custom criteria are left as the admin wrote them."""
+    if not version:
+        return version
+    crit = [({**c, "description": DEFAULT_DESCRIPTIONS[c["key"]]}
+             if not (c.get("description") or "").strip() and c.get("key") in DEFAULT_DESCRIPTIONS else c)
+            for c in version.get("criteria") or []]
+    return {**version, "criteria": crit}
+
+
 def _row(session: Session) -> Optional[AppSetting]:
     return session.exec(select(AppSetting).where(AppSetting.key == KEY)).first()
 
@@ -30,7 +44,7 @@ def versions(session: Session) -> list[dict]:
         v = []
     builtin = {"version": RUBRIC_VERSION, "criteria": CRITERIA, "created_by": "Innovexa default", "created_at": None,
                "note": "Built-in rubric (PRD v2.0)"}
-    return [builtin] + (v if isinstance(v, list) else [])
+    return [builtin] + [with_default_descriptions(x) for x in (v if isinstance(v, list) else [])]
 
 
 def active_rubric(session: Session) -> dict:
@@ -85,7 +99,7 @@ def find_version(session: Session, version: str) -> Optional[dict]:
     hit = next((v for v in versions(session) if v["version"] == version), None)
     if hit is None and (version or "").startswith("prog-"):
         from .programme import find_rubric
-        hit = find_rubric(session, version)
+        hit = with_default_descriptions(find_rubric(session, version))
     return hit
 
 

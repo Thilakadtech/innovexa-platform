@@ -955,3 +955,18 @@ def test_O_evidence_confidence_is_computed_from_cited_sources_not_the_model(live
     live.set(says_high)
     rep = evaluate(c, iid)["evaluation"]["report"]
     assert {cr["confidence"] for cr in rep["criteria"]} == {"low"}
+
+
+def test_O_builtin_criteria_have_a_default_what_it_measures(client, techwave):
+    """User 10 Dec: every company gets the 'What it measures' text for the six built-in criteria by default,
+    including companies that saved a rubric before it existed (filled when read; stored data unchanged)."""
+    r = client.get("/api/rubric", headers=TW_ADM).json()
+    assert all(c["description"] for c in r["active"]["criteria"] if not c.get("custom"))
+    crit = [{"key": c["key"], "label": c["label"], "weight": c["weight"], "description": ""} for c in r["active"]["criteria"]]
+    r2 = client.put("/api/rubric", headers=TW_ADM, json={"criteria": crit}).json()
+    assert all(c["description"] for c in r2["active"]["criteria"])
+    from app.evaluation.prompt import rubric_text
+    from app.config import CRITERIA
+    assert "How much the idea would benefit" not in rubric_text(CRITERIA)  # defaults don't repeat the guidance
+    custom = [{**CRITERIA[0], "description": "Revenue from new AdTech clients"}] + CRITERIA[1:]
+    assert "Revenue from new AdTech clients." in rubric_text(custom)  # an admin's own wording reaches the AI

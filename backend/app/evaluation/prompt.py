@@ -58,11 +58,16 @@ STAGE_GUIDANCE = {
 }
 
 
+DEFAULT_DESCRIPTIONS = {c["key"]: c.get("description", "") for c in CRITERIA}
+
+
 def rubric_text(criteria: list[dict]) -> str:
     out = []
     for c in criteria:
         line = (f"- {c['key']} ({c['label']}, weight {c['weight']:g}%): "
-                + (f"{c['description']}. " if c.get("description") else "")
+                # A built-in criterion's default description repeats GUIDANCE; only an admin's own wording is added.
+                + (f"{c['description'].rstrip('.')}. " if c.get("description")
+                   and c["description"] != DEFAULT_DESCRIPTIONS.get(c["key"]) else "")
                 + (f"{GUIDANCE[c['key']]} " if c["key"] in GUIDANCE else "")
                 + f"Anchors: 1 = {c['anchors'][0]}; 3 = {c['anchors'][1]}; 5 = {c['anchors'][2]}.")
         out.append(line)

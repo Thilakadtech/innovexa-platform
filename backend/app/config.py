@@ -92,16 +92,22 @@ RUBRIC_VERSION = "rubric-v1"
 PROMPT_VERSION = "prompt-v7"  # v6: maturity-stage + programme criteria guidance; v7: value_assessment (value to the company)
 CRITERIA = [
     {"key": "impact", "label": "Impact", "weight": 25,
+     "description": "How much the idea would benefit the company, employees or customers, and at what scale: team, department, company-wide, or customers and revenue. A potential benefit, not an achieved one.",
      "anchors": ["Limited benefit", "Meaningful local benefit", "Substantial recurring or strategic benefit"]},
     {"key": "alignment", "label": "Strategic alignment", "weight": 20,
+     "description": "How directly the idea's outcome supports the company's stated strategic priorities in the company profile. Buzzwords such as AI or automation alone do not count.",
      "anchors": ["No demonstrated fit", "One relevant priority", "Strong direct fit to priority"]},
     {"key": "feasibility", "label": "Feasibility", "weight": 20,
+     "description": "Whether it can realistically be built and run with the company's skills, tools, data access, integrations, permissions and security rules.",
      "anchors": ["Major unresolved barrier", "Plausible with dependencies", "Demonstrated practical approach"]},
     {"key": "cost_effectiveness", "label": "Cost effectiveness", "weight": 15,
+     "description": "The value it is expected to deliver compared with the cost to build, deploy, maintain and run it.",
      "anchors": ["Poor value", "Plausible value relative to cost", "Strong evidenced value"]},
     {"key": "effort", "label": "Effort", "weight": 10,
+     "description": "How much time, people, skills and coordination it needs to implement. A higher rating means less effort.",
      "anchors": ["High resource demand", "Moderate", "Low effort within available capacity"]},
     {"key": "risk", "label": "Risk", "weight": 10,
+     "description": "Security, privacy, client, compliance, operational and adoption risk left after sensible controls. A higher rating means lower risk.",
      "anchors": ["High unresolved risk", "Manageable with controls", "Low residual risk"]},
 ]
 
