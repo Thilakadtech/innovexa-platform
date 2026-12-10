@@ -134,7 +134,9 @@ export function IdeaForm({ value, onChange, showSimilar = true, excludeId, progr
         <div className="space-y-3 rounded-xl border border-dashed p-4">
           <div>
             <p className="text-sm font-semibold">Your work so far</p>
-            <p className="text-muted-foreground text-xs">Optional. Tell the panel what already exists so your effort is recognised. A POC shows a working concept; the panel checks the evidence.</p>
+            <p className="text-muted-foreground text-xs">{programme
+              ? "Optional. Tell the panel what already exists so your effort is recognised. A POC shows a working concept; the panel checks the evidence."
+              : "Optional. Tell reviewers what already exists so your effort is recognised. A POC shows a working concept; reviewers check the evidence."}</p>
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
             {stageFields.map((f) => (

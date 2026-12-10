@@ -193,7 +193,9 @@ function Submit() {
               {value.maturity_stage != null && (
                 <p className="text-muted-foreground text-xs">
                   {isFastTrack(value.maturity_stage)
-                    ? "Fast track: you start where you are. The panel validates your evidence and decides the right reward stage; no need to restart as an idea."
+                    ? (programme
+                      ? "Fast track: you start where you are. The panel validates your evidence and decides the right reward stage; no need to restart as an idea."
+                      : "Fast track: you start where you are. Add your evidence; it is reviewed and its value is measured, with no need to restart as an idea.")
                     : "New idea journey: you don't need a POC. Problem, idea, review, decision, then POC, pilot and rollout if it's selected."}
                 </p>
               )}
