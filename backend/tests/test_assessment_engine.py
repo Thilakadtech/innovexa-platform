@@ -872,3 +872,22 @@ def test_O_list_entries_missing_required_fields_are_dropped_not_the_whole_assess
     data["strategic_alignment"] = {**{"classification": "weak", "explanation": "x"}, **sa}
     out = providers.parse_output(json.dumps(data), AssessmentV5)
     assert out.strategic_alignment.priorities == []
+
+
+def test_O_openrouter_free_daily_limit_is_reported_as_daily(client, monkeypatch, techwave):
+    import httpx
+    import openai
+    _groq_like(monkeypatch, 100_000, [])
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://openrouter.ai/api/v1")
+    waits = []
+    monkeypatch.setattr(providers, "_sleep", lambda s: waits.append(s))
+
+    def create(**kw):
+        raise openai.RateLimitError("Rate limit exceeded: free-models-per-day. Add 10 credits to unlock 1000 free "
+                                    "model requests per day", response=httpx.Response(
+                                        429, request=httpx.Request("POST", "http://x")), body=None)
+    _fake_openai(monkeypatch, create)
+    tw = submit(client, TW, WLP)
+    client.post(f"/api/ideas/{tw}/evaluate", headers=TW_REV, json={"provider": "openai"})
+    ev = client.get(f"/api/ideas/{tw}", headers=TW_REV).json()["evaluation"]
+    assert ev["fallback"] is True and "daily limit reached" in ev["error"] and not waits

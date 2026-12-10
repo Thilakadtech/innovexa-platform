@@ -526,7 +526,8 @@ class OpenAICompatibleProvider(Provider):
                      or "maximum context length" in low or "reduce the length" in low)
         est = (settings or {}).get("estimated_input_tokens")
         wait = _retry_after(exc, msg)
-        per_day = "per day" in low or "(tpd)" in low or "(rpd)" in low
+        # Groq: "requests per day (RPD)"; OpenRouter free models: "Rate limit exceeded: free-models-per-day".
+        per_day = "per day" in low or "per-day" in low or "(tpd)" in low or "(rpd)" in low
         if too_large and requested and est and requested < est * 0.5 and not per_day:
             # Groq answers 413 "Limit 1000, Requested 2048" right after a big request: the counted size has nothing
             # to do with what we sent, so this is the per-minute allowance refilling, not a size limit.
