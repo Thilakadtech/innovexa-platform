@@ -235,8 +235,12 @@ with sync_playwright() as p:
         pg.locator("#evidence").fill(evidence)
         if idea:
             pg.get_by_text("I also have an idea to solve it").click()
-            pg.locator("#idea").fill(idea)
-            pg.get_by_role("button", name="File problem and idea").click()
+            pg.get_by_role("button", name="File problem and add my idea").click()
+            # continues to the full Share an idea screen with the new problem already linked
+            pg.wait_for_url(re.compile(r"/submit\?problem=PRB-\d+"), timeout=20000)
+            pg.get_by_role("radio", name=re.compile("A proposed solution")).click()
+            pg.get_by_label("Describe your idea").fill(idea)
+            pg.get_by_role("button", name="Submit idea").click()
             pg.wait_for_url(re.compile(r"/ideas/IDEA-\d+"), timeout=20000)
             state[key] = pg.url.split("/ideas/")[1].split("?")[0]
         else:
@@ -341,7 +345,7 @@ with sync_playwright() as p:
                            idea="Send customers a WhatsApp message with a 30-minute delivery window so fewer deliveries fail on the first attempt.")
         shot(omar, "14-problem-and-idea-filed")
         return iid
-    check("PW-14", "Second employee files a problem and idea D together (File problem and idea)", c14)
+    check("PW-14", "Second employee files a problem and idea D together (File problem and add my idea, then Share an idea)", c14)
 
     # ---------------------------------------------------------------- decisions
     def open_idea(pg, iid):
