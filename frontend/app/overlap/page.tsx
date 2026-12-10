@@ -7,7 +7,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { getSession } from "@/lib/api";
-import { overlapApi, type ClustersResponse, type Explanation } from "@/lib/overlap";
+import { overlapApi, type ClustersResponse, type EngineStatus, type Explanation } from "@/lib/overlap";
 import { ClusterCard } from "@/components/overlap/ClusterCard";
 import { MergeDialog } from "@/components/overlap/MergeDialog";
 import { OverlapExplanation } from "@/components/overlap/OverlapExplanation";
@@ -21,6 +21,15 @@ export default function OverlapPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const me = typeof window !== "undefined" ? getSession()?.name : undefined;
+
+  const [engine, setEngine] = useState<EngineStatus | null>(null);
+  const [testing, setTesting] = useState(false);
+  const testEngine = async () => {
+    setTesting(true);
+    try { setEngine(await overlapApi.status()); }
+    catch (e) { setEngine({ embedding_provider: "unknown", model: null, ok: false, error: (e as Error).message }); }
+    finally { setTesting(false); }
+  };
 
   const [tick, setTick] = useState(0);
   const load = useCallback(() => setTick(t => t + 1), []);
@@ -52,6 +61,19 @@ export default function OverlapPage() {
     <div className="space-y-6">
       <PageHeader title="Duplicates" sub="Ideas that look alike. Compare them, then merge or link them as related."
         actions={<Button variant="outline" onClick={load}><RefreshCw />Re-scan</Button>} />
+      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+        <span>
+          Compared with: {!data ? "…" : !data.provider ? "not enough ideas yet" :
+            data.provider.startsWith("local") ? "offline word matching (no Gemini key on the server)" :
+            `${data.provider.split(":")[0] === "gemini" ? "Gemini" : data.provider.split(":")[0]} embeddings (${data.provider.split(":").slice(1).join(":")})`}
+        </span>
+        <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={testEngine} disabled={testing}>
+          {testing ? <Loader2 className="h-3 w-3 animate-spin" /> : null}Test connection
+        </Button>
+        {engine && (engine.ok
+          ? <span className="text-success">Working: {engine.embedding_provider === "local" ? engine.model : `${engine.embedding_provider} ${engine.model} answered`}</span>
+          : <span className="text-destructive">Not working: {engine.error}</span>)}
+      </div>
       {notice && <Alert><AlertDescription>{notice}</AlertDescription></Alert>}
       {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
 
