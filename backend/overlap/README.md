@@ -4,11 +4,18 @@ Finds similar or overlapping ideas before and after submission, explains how the
 overlap, and lets a manager **merge** them into one idea or **link** them as related.
 
 ## How it works
-1. **Embed** each idea's `title + description + expected_impact` (department left out on purpose,
-   so the same idea from two teams still matches). Vectors are cached in `idea_embedding` and
+1. **Embed** each idea's `title + description + problem + solution + who is affected + expected_impact`
+   (department and attachments left out on purpose, so the same idea from two teams still matches and a
+   long document does not swamp the short fields). Vectors are cached in `idea_embedding` and
    recomputed only when the text changes.
-2. **Score** pairs by cosine similarity and label them `duplicate` / `overlapping` / `related`
-   using per-provider thresholds (`config.py`).
+2. **Score** each pair as 50% embedding similarity, re-scaled so a typical unrelated pair in the
+   portfolio scores 0 (raw cosines from embedding models sit at 0.6-0.8 for almost any two business
+   ideas), plus 50% a comparison of **problem, solution, people affected and outcome** on specific
+   words (`dimensions.py`; generic words such as manual / automate / AI / save time are ignored).
+   A pair with a clearly different problem and solution is never above `related`. Label pairs
+   `duplicate` / `overlapping` / `related` with thresholds on that combined score (`config.py`).
+   Each match returns its `dimensions` so the UI can show why. Regression tests:
+   `overlap/tests/test_false_duplicates.py` (Weekly Life Planner vs regression testing, 10 Dec 2026).
 3. **Cluster** the whole portfolio (connected components at the "overlapping" level). Demo: IDEA-001/002/003.
 4. **Explain** a group with the LLM: common goal, overlapping aspects, what each idea uniquely adds,
    conflicts, and a recommendation (merge / link / keep separate). The AI recommends; a human decides.
@@ -47,7 +54,7 @@ pytest overlap/tests
 ```
 
 ## Guesses to confirm
-- Gemini/OpenAI thresholds are typical values, not yet calibrated. With a key, run `python -m overlap.demo`
-  and set the thresholds so 001-003 cluster and the rest do not.
+- Gemini/OpenAI thresholds on the combined score are reasoned values, not yet checked on real vectors.
+  With a key, run `python -m overlap.demo` and set the thresholds so 001-003 cluster and the rest do not.
 - Merged ideas get no special status; sources keep theirs and show "merged into IDEA-0xx".
 - Merges are permanent (audit trail); only links can be undone.

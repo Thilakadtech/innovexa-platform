@@ -7,6 +7,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import weakref
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Iterator, Optional
@@ -59,18 +60,31 @@ class IdeaRow:
     expected_impact: str
     status: str = "Submitted"
     submitter: Optional[str] = None
+    details: Optional[dict] = None  # problem / solution / affected_people when the employee filled them in
 
     def text(self) -> str:
-        return idea_text(self.title, self.description, self.expected_impact)
+        return idea_text(self.title, self.description, self.expected_impact, self.details)
 
     def as_dict(self) -> dict:
         return self.__dict__.copy()
 
 
-def idea_text(title: str, description: str, expected_impact: str) -> str:
+# Structured fields that say what the idea is about (sent to the embedder when filled in).
+TEXT_DETAILS = (("problem", "Problem"), ("solution", "Solution"), ("affected_people", "Who is affected"),
+                ("target_customer", "Target customer"))
+
+
+def idea_text(title: str, description: str, expected_impact: str, details: Optional[dict] = None) -> str:
     # Department is left out on purpose: the same idea from two departments is
-    # exactly the duplicate we want to catch.
-    return f"{title.strip()}. {description.strip()} Expected impact: {expected_impact.strip()}"
+    # exactly the duplicate we want to catch. Attachments are left out too: a long guide would
+    # swamp the short fields that state the problem and the solution.
+    parts = [f"{title.strip()}. {description.strip()}"]
+    for key, label in TEXT_DETAILS:
+        v = str((details or {}).get(key) or "").strip()
+        if v:
+            parts.append(f"{label}: {v}")
+    parts.append(f"Expected impact: {expected_impact.strip()}")
+    return " ".join(parts)
 
 
 def text_hash(t: str) -> str:
@@ -91,21 +105,56 @@ def _scope(session: Session) -> tuple[str, dict]:
     return (" WHERE tenant_id = :tenant", {"tenant": t}) if t else ("", {})
 
 
+_COLS = "id, title, department, description, expected_impact, status, submitter"
+
+
+def _details(v) -> Optional[dict]:
+    if isinstance(v, dict):
+        return v
+    if isinstance(v, str) and v.strip():
+        try:
+            d = json.loads(v)
+            return d if isinstance(d, dict) else None
+        except ValueError:
+            return None
+    return None
+
+
+_HAS_DETAILS: "weakref.WeakKeyDictionary" = weakref.WeakKeyDictionary()
+
+
+def _has_details(session: Session) -> bool:
+    """The main app's idea table has a JSON `details` column; the stand-alone demo table has none.
+    Checked once per engine (no failing query, so a pending transaction is never rolled back)."""
+    bind = session.get_bind()
+    key = getattr(bind, "engine", bind)
+    if key not in _HAS_DETAILS:
+        from sqlalchemy import inspect
+        try:
+            _HAS_DETAILS[key] = any(c["name"] == "details" for c in inspect(bind).get_columns("idea"))
+        except Exception:
+            _HAS_DETAILS[key] = False
+    return _HAS_DETAILS[key]
+
+
+def _select(session: Session, where: str, params: dict) -> list[IdeaRow]:
+    if _has_details(session):
+        rows = session.exec(text(f"SELECT {_COLS}, details FROM idea" + where).bindparams(**params)).all()
+        return [IdeaRow(*r[:7], details=_details(r[7])) for r in rows]
+    rows = session.exec(text(f"SELECT {_COLS} FROM idea" + where).bindparams(**params)).all()
+    return [IdeaRow(*r) for r in rows]
+
+
 def load_ideas(session: Session) -> list[IdeaRow]:
     where, params = _scope(session)
-    rows = session.exec(text(
-        "SELECT id, title, department, description, expected_impact, status, submitter FROM idea" + where
-    ).bindparams(**params)).all()
-    return [IdeaRow(*r) for r in rows]
+    return _select(session, where, params)
 
 
 def load_idea(session: Session, idea_id: str) -> Optional[IdeaRow]:
     where, params = _scope(session)
     where = (where + " AND id = :id") if where else " WHERE id = :id"
-    r = session.exec(text(
-        "SELECT id, title, department, description, expected_impact, status, submitter FROM idea" + where
-    ).bindparams(id=idea_id, **params)).first()
-    return IdeaRow(*r) if r else None
+    rows = _select(session, where, {"id": idea_id, **params})
+    return rows[0] if rows else None
 
 
 def next_idea_id(session: Session) -> str:

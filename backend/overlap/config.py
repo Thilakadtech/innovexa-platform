@@ -20,14 +20,16 @@ class Thresholds:
     related: float
 
 
-# Cosine-similarity cut-offs per embedding provider. Different embedding models
-# spread scores differently, so each provider gets its own defaults.
-# GUESS: the gemini/openai numbers are typical values for those models and must be
-# re-calibrated on the 8 sample ideas once a key is available (run `python -m overlap.demo`).
+# Cut-offs on the combined score (service.SimilarityIndex): half re-scaled embedding similarity,
+# half the problem / solution / users / outcome comparison. Raw embedding cosines are no longer
+# compared with these numbers (that is what made unrelated ideas look 80% similar).
+# GUESS: local values tuned on the sample ideas plus the regression-test pairs in
+# tests/test_overlap.py; gemini/openai values reasoned from typical score spreads and to be
+# re-checked on real vectors (`python -m overlap.demo` with a key prints the matrix).
 DEFAULT_THRESHOLDS = {
-    "gemini": Thresholds(duplicate=0.90, overlapping=0.80, related=0.72),
-    "openai": Thresholds(duplicate=0.85, overlapping=0.65, related=0.50),
-    "local": Thresholds(duplicate=0.55, overlapping=0.20, related=0.15),
+    "gemini": Thresholds(duplicate=0.60, overlapping=0.40, related=0.28),
+    "openai": Thresholds(duplicate=0.60, overlapping=0.40, related=0.28),
+    "local": Thresholds(duplicate=0.50, overlapping=0.25, related=0.17),
 }
 
 

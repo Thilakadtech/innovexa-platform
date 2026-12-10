@@ -15,7 +15,7 @@ from sqlalchemy import text
 
 from sqlmodel import Session
 
-from . import store
+from . import dimensions, store
 from .config import Settings, get_settings
 from .providers import ProviderError, get_embedder, llm_json
 from .textutil import TfidfEmbedder, facets_of, key_terms, sparse_cos
@@ -59,21 +59,45 @@ def _cos(a: list[float], b: list[float]) -> float:
     return sum(x * y for x, y in zip(a, b))
 
 
+# How much of the final score comes from the whole-text embedding; the rest comes from the
+# problem / solution / users / outcome comparison (dimensions.py).
+SEMANTIC_WEIGHT = 0.5
+# Raw cosine of two UNRELATED ideas for each embedding model, used when the portfolio is too small
+# to measure it. Modern embedding models put almost every pair of business texts at 0.6-0.8.
+# GUESS: typical for gemini-embedding-001 / text-embedding-3-small; the median of the portfolio
+# replaces it as soon as there are 5 or more ideas.
+EMBED_FLOOR = {"gemini": 0.70, "openai": 0.35}
+MIN_FOR_BASELINE = 5
+
+
 class SimilarityIndex:
-    """Vectors for a set of ideas (plus an optional unsaved query idea)."""
+    """Similarity for a set of ideas (plus an optional unsaved query idea).
+
+    score = SEMANTIC_WEIGHT x semantic + (1 - SEMANTIC_WEIGHT) x dimensions, where
+    - semantic is the embedding cosine re-scaled so that a typical unrelated pair in this
+      portfolio scores 0 (raw cosines from embedding models are never near 0 for business text,
+      which is how a personal planner once scored 80% against a regression-testing idea);
+    - dimensions compares problem, solution, people affected and outcome on specific words.
+    A pair with a clearly different problem AND solution (or different people) is capped below
+    'overlapping', whatever the embedding says."""
 
     def __init__(self, session: Session, ideas: list[store.IdeaRow], s: Settings,
-                 query_text: Optional[str] = None):
+                 query_text: Optional[str] = None, query_view: Optional[dict] = None):
         self.s = s
+        self._pairs: dict[tuple[str, str], dict] = {}
         texts = {i.id: i.text() for i in ideas}
+        views = {i.id: dimensions.views(i.title, i.description, i.expected_impact, i.details) for i in ideas}
         if query_text is not None:
             texts[QUERY_ID] = query_text
+            views[QUERY_ID] = query_view or dimensions.views("", query_text, "")
+        self.dims = dimensions.DimensionScorer(views)
         embedder = get_embedder(s)
         if embedder is None:  # local TF-IDF
             self.provider = "local:tfidf"
             tf = TfidfEmbedder(list(texts.values()))
             self.vec = {k: tf.embed(t) for k, t in texts.items()}
             self.sim_fn = sparse_cos
+            self.baseline = 0.0
             return
         self.provider = f"{embedder.name}:{embedder.model}"
         self.sim_fn = _cos
@@ -92,9 +116,33 @@ class SimilarityIndex:
                 if k != QUERY_ID:
                     store.save_vector(session, self.provider, k, h, v)
             session.commit()
+        self.baseline = self._baseline(embedder.name)
+
+    def _baseline(self, name: str) -> float:
+        keys = list(self.vec)
+        if len(keys) < MIN_FOR_BASELINE:
+            return EMBED_FLOOR.get(name, 0.5)
+        raw = sorted(self.sim_fn(self.vec[a], self.vec[b]) for a, b in itertools.combinations(keys, 2))
+        return max(0.0, min(0.95, raw[len(raw) // 2]))
+
+    def detail(self, a: str, b: str) -> dict:
+        key = (a, b) if a <= b else (b, a)
+        if key in self._pairs:
+            return self._pairs[key]
+        raw = self.sim_fn(self.vec[a], self.vec[b])
+        sem = max(0.0, min(1.0, (raw - self.baseline) / (1.0 - self.baseline)))
+        dims = self.dims.compare(a, b)
+        score = SEMANTIC_WEIGHT * sem + (1 - SEMANTIC_WEIGHT) * dimensions.weighted(dims)
+        different = dimensions.clearly_different(dims)
+        if different:
+            score = min(score, self.s.thresholds().overlapping - 0.01)
+        out = {"score": round(max(0.0, min(1.0, score)), 3), "semantic": round(sem, 3),
+               "raw_semantic": round(raw, 3), "dimensions": dims, "clearly_different": different}
+        self._pairs[key] = out
+        return out
 
     def sim(self, a: str, b: str) -> float:
-        return round(max(0.0, min(1.0, self.sim_fn(self.vec[a], self.vec[b]))), 3)
+        return self.detail(a, b)["score"]
 
 
 def level_for(score: float, s: Settings) -> Optional[str]:
@@ -108,11 +156,22 @@ def level_for(score: float, s: Settings) -> Optional[str]:
     return None
 
 
-def quick_reasons(a_text: str, b_text: str) -> tuple[list[str], list[str]]:
+DIM_LABEL = {"problem": "problem", "solution": "solution", "users": "people affected", "outcome": "outcome"}
+
+
+def dimension_notes(dims: dict) -> tuple[list[str], list[str]]:
+    """Plain-words summary of the four-dimension comparison: (alike, different)."""
+    alike = [f"Similar {DIM_LABEL[k]}" for k, v in dims.items() if v is not None and v >= 0.25]
+    diff = [f"Different {DIM_LABEL[k]}" for k, v in dims.items() if v is not None and v < 0.12]
+    return alike, diff
+
+
+def quick_reasons(a_text: str, b_text: str, dims: Optional[dict] = None) -> tuple[list[str], list[str]]:
     """Cheap, instant reasons shown next to each match (no LLM call)."""
     fa, fb = facets_of(a_text), facets_of(b_text)
     shared = [f for f in fa if f in fb]
-    reasons = [f"Both cover {f}" for f in shared[:4]]
+    reasons = dimension_notes(dims)[0] if dims else []
+    reasons += [f"Both cover {f}" for f in shared[:4]]
     terms = [t for t in key_terms(a_text, 12) if t in b_text.lower()][:5]
     if terms:
         reasons.append("Shared wording: " + ", ".join(terms))
@@ -139,30 +198,34 @@ ACTION = {"duplicate": "Request a link and let a reviewer decide whether to cons
 def find_similar(session: Session, title: str, department: str, description: str,
                  expected_impact: str, exclude_id: Optional[str] = None,
                  limit: Optional[int] = None, settings: Optional[Settings] = None,
-                 hidden: Optional[set] = None) -> list[dict]:
+                 hidden: Optional[set] = None, details: Optional[dict] = None) -> list[dict]:
     """Ideas similar to the given 4 fields, best first. Ideas already merged into
     another one are skipped (the merged idea is returned instead).
 
     Each match: {idea_id, title, department, status, similarity, level, reasons, shared_aspects}
-    level is "duplicate", "overlapping" or "related"."""
+    level is "duplicate", "overlapping" or "related". `dimensions` scores problem, solution,
+    users (people affected) and outcome separately (None = not stated on one side)."""
     s = settings or settings_for(session)
     ideas, _ = _active(session)
     hidden = hidden or set()  # restricted ideas never appear, not even as a count
     ideas = [i for i in ideas if i.id != exclude_id and i.id not in hidden]
-    q = store.idea_text(title, description, expected_impact)
-    idx = SimilarityIndex(session, ideas, s, query_text=q)
+    q = store.idea_text(title, description, expected_impact, details)
+    qv = dimensions.views(title, description, expected_impact, details)
+    idx = SimilarityIndex(session, ideas, s, query_text=q, query_view=qv)
     out = []
     for i in ideas:
-        score = idx.sim(QUERY_ID, i.id)
+        d = idx.detail(QUERY_ID, i.id)
+        score = d["score"]
         lvl = level_for(score, s)
         if not lvl:
             continue
-        reasons, shared = quick_reasons(q, i.text())
+        reasons, shared = quick_reasons(q, i.text(), d["dimensions"])
         out.append({"idea_id": i.id, "title": i.title, "department": i.department, "status": i.status,
                     "similarity": score, "level": lvl, "overlap_type": OVERLAP_TYPE[lvl],
                     "strength": {"duplicate": "strong", "overlapping": "moderate", "related": "weak"}[lvl],
                     "suggested_action": ACTION[lvl], "reasons": reasons, "shared_aspects": shared,
-                    "differences": _differences(q, i)})
+                    "dimensions": d["dimensions"], "semantic": d["semantic"],
+                    "differences": dimension_notes(d["dimensions"])[1] + _differences(q, i)})
     out.sort(key=lambda m: -m["similarity"])
     return out[: limit or s.max_matches]
 
@@ -180,7 +243,7 @@ def similar_to_idea(session: Session, idea_id: str, settings: Optional[Settings]
     if not i:
         raise OverlapError(f"Idea {idea_id} not found")
     return find_similar(session, i.title, i.department, i.description, i.expected_impact,
-                        exclude_id=idea_id, settings=settings, hidden=hidden)
+                        exclude_id=idea_id, settings=settings, hidden=hidden, details=i.details)
 
 
 def clusters(session: Session, settings: Optional[Settings] = None, hidden: Optional[set] = None) -> dict:
@@ -205,11 +268,12 @@ def clusters(session: Session, settings: Optional[Settings] = None, hidden: Opti
 
     pairs = []
     for a, b in itertools.combinations(by_id, 2):
-        sc = idx.sim(a, b)
+        d = idx.detail(a, b)
+        sc = d["score"]
         if sc >= t.overlapping:
             parent[find(a)] = find(b)
             pairs.append({"a": a, "b": b, "similarity": sc, "level": level_for(sc, s),
-                          "already_linked": frozenset((a, b)) in linked})
+                          "dimensions": d["dimensions"], "already_linked": frozenset((a, b)) in linked})
     groups: dict[str, list[str]] = {}
     for i in by_id:
         groups.setdefault(find(i), []).append(i)
@@ -273,7 +337,8 @@ def _load_many(session: Session, ids: list[str]) -> list[store.IdeaRow]:
 def _pairwise(session: Session, ideas: list[store.IdeaRow], s: Settings) -> tuple[str, list[dict]]:
     idx = SimilarityIndex(session, ideas, s)
     return idx.provider, [{"a": a.id, "b": b.id, "similarity": (sc := idx.sim(a.id, b.id)),
-                           "level": level_for(sc, s) or "unrelated"}
+                           "level": level_for(sc, s) or "unrelated",
+                           "dimensions": idx.detail(a.id, b.id)["dimensions"]}
                           for a, b in itertools.combinations(ideas, 2)]
 
 
