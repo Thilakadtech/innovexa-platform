@@ -62,6 +62,8 @@ class IdeaFields(BaseModel):
     description: str
     expected_impact: str = ""
     exclude_id: Optional[str] = None
+    # Optional structured fields (problem, solution, affected_people, target_customer).
+    details: Optional[dict] = None
 
 
 class IdeaIds(BaseModel):
@@ -103,7 +105,8 @@ def config(session: Session = Depends(get_session), viewer: Viewer = Depends(get
 def check(body: IdeaFields, session: Session = Depends(get_session), viewer: Viewer = Depends(get_viewer)):
     """Pre-submission check: up to three permitted similar ideas for a draft that is not saved yet."""
     return {"matches": _run(service.find_similar, session, body.title, body.department, body.description,
-                            body.expected_impact, exclude_id=body.exclude_id, hidden=viewer.hidden_ids(session))}
+                            body.expected_impact, exclude_id=body.exclude_id, hidden=viewer.hidden_ids(session),
+                            details=body.details)}
 
 
 @router.get("/ideas/{idea_id}/similar")

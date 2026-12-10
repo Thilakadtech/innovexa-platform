@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { overlapApi, pct, type LinksView, type Match } from "@/lib/overlap";
+import { DimensionLine } from "./DimensionLine";
 import { LevelBadge } from "./LevelBadge";
 
 const TYPE: Record<string, string> = {
@@ -59,6 +60,7 @@ export function IdeaLinksCard({ ideaId, isReviewer }: { ideaId: string; isReview
               <Link href={`/ideas/${m.idea_id}`} className="font-medium hover:underline">{m.idea_id} {m.title}</Link>
               <span className="text-xs text-muted-foreground">{m.department} · {m.status} · {pct(m.similarity)} {m.strength ? `(${m.strength})` : ""}</span>
             </div>
+            <DimensionLine dims={m.dimensions} />
             <ul className="mt-1 list-disc pl-5 text-xs text-muted-foreground">
               {m.reasons.map((r) => <li key={r}>{r}</li>)}
               {m.differences?.map((r) => <li key={r}>{r}</li>)}

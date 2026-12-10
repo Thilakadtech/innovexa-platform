@@ -18,8 +18,9 @@ FACETS: dict[str, list[str]] = {
         "qa environment", "lower environment", "lower environments", "environment booking",
     ],
     "reserving or scheduling a shared resource": [
-        "reserve", "reserving", "reservation", "booking", "book", "scheduler", "schedule",
-        "calendar", "2-hour blocks", "time slot", "slots",
+        # Only shared-resource wording: a bare "calendar" or "schedule" (a personal planner) is not this.
+        "reserve", "reserving", "reservation", "booking", "calendar booking", "book a server",
+        "book servers", "scheduler", "2-hour blocks", "time slot", "slots",
     ],
     "locking to prevent clashes": [
         "lock", "locks", "lock manager", "blocks deployments", "clash", "clashing", "collision",
@@ -30,24 +31,38 @@ FACETS: dict[str, list[str]] = {
         "auto-teardown", "tear down", "shut down",
     ],
     "protecting test runs from interruptions": [
-        "regression runs", "active automated tests", "mid-test", "blocked testing", "testing",
-        "testers", "qa engineers",
+        "regression runs", "active automated tests", "mid-test", "blocked testing", "test run", "test runs",
     ],
     "deployment pipeline (CI/CD)": [
         "ci/cd", "pipeline", "pipelines", "deploy", "deploying", "deployment", "deployments", "release",
     ],
-    "chat-tool integration (Slack/Teams)": ["slack", "teams", "microsoft teams", "bot", "chatbot"],
+    "chat-tool integration (Slack/Teams)": ["slack", "microsoft teams", "ms teams", "teams channel", "bot", "chatbot"],
     "cloud cost reduction": ["cloud costs", "cloud cost", "costs", "cost", "spins down idle"],
     "database changes and reviews": ["sql", "migration", "migrations", "database", "alter", "index", "indexes"],
     "data privacy and compliance": ["pii", "masking", "privacy", "compliance", "aadhaar", "pan", "audit", "audits"],
     "leave, billing and invoicing": ["leave", "ooo", "invoice", "invoicing", "billing", "hrms", "holiday"],
-    "AI-assisted engineering": ["ai", "unit tests", "code review", "llm"],
+    # "ai" alone is not a concept: almost every idea now mentions it.
+    "AI-assisted engineering": ["unit tests", "code review", "ai code review", "ai-generated tests"],
     "workplace amenities": ["coffee", "espresso", "pantry", "office", "floor"],
 }
 
 STOP = set("""a an the and or of to in on for with by at from as is are be that this it its
 so if we our you your their they them can will should would into than then use using across
 before after per via all any each about out up down not no do does done make makes""".split())
+
+# Words that describe almost any improvement idea (effort, automation, speed, benefit). They say
+# nothing about WHAT the idea is, so they must not make two ideas look alike. GUESS: tuned on the
+# false "Weekly Life Planner vs regression testing" match (10 Dec 2026); extend when needed.
+GENERIC = set("""manual manually automate automated automates automating automation automatic automatically
+ai ai-assisted ai-powered ai-driven ai-based smart intelligent tool tools solution solutions system systems
+platform app application process processes workflow workflows time times save saves saved saving savings
+reduce reduces reduced reducing reduction effort efforts faster fast quick quickly better improve improves
+improved improving improvement efficiency efficient easy easier help helps helping enable enables allow allows
+lets let new build create creates creating every week weeks weekly day days daily month monthly hour hours
+minutes less more much many lot lots repetitive tedious task tasks work working employee employees team teams
+people staff company organisation organization idea ideas also get gets just like want need needs way ways
+using based within without while where when which who what how there here have has had been being one two
+three full whole entire""".split())
 
 _WORD = re.compile(r"[a-z0-9][a-z0-9/\-]*")
 
@@ -63,8 +78,23 @@ def facets_of(text: str) -> list[str]:
     return found
 
 
+def _stem(t: str) -> str:
+    # Plurals only: "tests"/"test", "servers"/"server". Anything smarter needs a real stemmer.
+    if len(t) > 4 and t.endswith("ies"):
+        return t[:-3] + "y"
+    if len(t) > 3 and t.endswith("s") and not t.endswith(("ss", "us", "is")):
+        return t[:-1]
+    return t
+
+
+def content_words(text: str) -> list[str]:
+    """Specific words only: no stop words, no generic improvement vocabulary."""
+    return [_stem(t) for t in _WORD.findall(text.lower())
+            if t not in STOP and t not in GENERIC and len(t) > 2]
+
+
 def tokens(text: str) -> list[str]:
-    toks = [t for t in _WORD.findall(text.lower()) if t not in STOP and len(t) > 2]
+    toks = content_words(text)
     # Facet labels are added as extra pseudo-tokens so synonyms
     # ("reserve" / "calendar booking" / "lock") land close together.
     toks += ["facet:" + f for f in facets_of(text) for _ in range(2)]
@@ -97,5 +127,5 @@ def sparse_cos(a: dict[str, float], b: dict[str, float]) -> float:
 
 
 def key_terms(text: str, n: int = 6) -> list[str]:
-    c = Counter(t for t in _WORD.findall(text.lower()) if t not in STOP and len(t) > 3)
+    c = Counter(t for t in _WORD.findall(text.lower()) if t not in STOP and t not in GENERIC and len(t) > 3)
     return [t for t, _ in c.most_common(n)]

@@ -261,7 +261,9 @@ export function IdeaForm({ value, onChange, showSimilar = true, excludeId, progr
           <span className="text-muted-foreground">Only you and the people reviewing it can see it.</span></span>
       </label>
       {showSimilar && <SimilarIdeasPanel title={value.title} department={value.department} description={value.description}
-        expected_impact={value.expected_impact} excludeId={excludeId} />}
+        expected_impact={value.expected_impact} excludeId={excludeId}
+        details={{ problem: value.details.problem, solution: value.details.solution,
+          affected_people: value.details.affected_people, target_customer: value.details.target_customer }} />}
     </div>
   )
 }

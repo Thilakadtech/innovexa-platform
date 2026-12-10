@@ -6,10 +6,14 @@ import { AlertTriangle, CheckCircle2, Loader2 } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { overlapApi, pct, type IdeaFields, type Match } from "@/lib/overlap";
+import { DimensionLine } from "./DimensionLine";
 import { LevelBadge } from "./LevelBadge";
 
-export function SimilarIdeasPanel({ fields, excludeId, debounceMs = 500 }:
-  { fields: IdeaFields; excludeId?: string; debounceMs?: number }) {
+type CheckDetails = Partial<Record<"problem" | "solution" | "affected_people" | "target_customer", string | null>>;
+
+export function SimilarIdeasPanel({ fields, excludeId, details, debounceMs = 500 }:
+  { fields: IdeaFields; excludeId?: string; details?: CheckDetails; debounceMs?: number }) {
+  const detailKey = JSON.stringify(details ?? {});
   const [matches, setMatches] = useState<Match[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -21,13 +25,13 @@ export function SimilarIdeasPanel({ fields, excludeId, debounceMs = 500 }:
     const t = setTimeout(async () => {
       setLoading(true); setError(null);
       try {
-        const r = await overlapApi.check({ ...fields, exclude_id: excludeId });
+        const r = await overlapApi.check({ ...fields, exclude_id: excludeId, details });
         if (!cancelled) setMatches(r.matches);
       } catch (e) { if (!cancelled) setError((e as Error).message); }
       finally { if (!cancelled) setLoading(false); }
     }, debounceMs);
     return () => { cancelled = true; clearTimeout(t); };
-  }, [fields.title, fields.department, fields.description, fields.expected_impact, excludeId, enough, debounceMs]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [fields.title, fields.department, fields.description, fields.expected_impact, detailKey, excludeId, enough, debounceMs]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!enough) return null;  // stale matches are hidden, not cleared
   return (
@@ -55,6 +59,7 @@ export function SimilarIdeasPanel({ fields, excludeId, debounceMs = 500 }:
                 <span className="text-xs text-muted-foreground">{pct(m.similarity)}</span>
               </div>
               <p className="mt-1 text-sm">{m.title} <span className="text-muted-foreground">· {m.department} · {m.status}</span></p>
+              <DimensionLine dims={m.dimensions} />
               <ul className="mt-1 list-disc pl-5 text-xs text-muted-foreground">
                 {m.reasons.map(r => <li key={r}>{r}</li>)}
               </ul>
@@ -66,7 +71,7 @@ export function SimilarIdeasPanel({ fields, excludeId, debounceMs = 500 }:
   );
 }
 
-export default function SimilarIdeasPanelDefault(props: IdeaFields & { excludeId?: string }) {
-  const { excludeId, title, department, description, expected_impact } = props;
-  return <SimilarIdeasPanel fields={{ title, department, description, expected_impact }} excludeId={excludeId} />;
+export default function SimilarIdeasPanelDefault(props: IdeaFields & { excludeId?: string; details?: CheckDetails }) {
+  const { excludeId, title, department, description, expected_impact, details } = props;
+  return <SimilarIdeasPanel fields={{ title, department, description, expected_impact }} excludeId={excludeId} details={details} />;
 }

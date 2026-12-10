@@ -2,14 +2,16 @@
 import { apiFetch } from "@/lib/api";
 
 export type Level = "duplicate" | "overlapping" | "related";
+// Per-dimension similarity, 0..1; null = not stated on one side.
+export interface Dimensions { problem: number | null; solution: number | null; users: number | null; outcome: number | null }
 
 export interface Match {
   idea_id: string; title: string; department: string; status: string;
   similarity: number; level: Level; reasons: string[]; shared_aspects: string[];
   overlap_type?: "same_problem" | "overlapping_solution" | "complementary"; strength?: string;
-  suggested_action?: string; differences?: string[];
+  suggested_action?: string; differences?: string[]; dimensions?: Dimensions; semantic?: number;
 }
-export interface Pair { a: string; b: string; similarity: number; level: Level | "unrelated"; already_linked?: boolean }
+export interface Pair { a: string; b: string; similarity: number; level: Level | "unrelated"; already_linked?: boolean; dimensions?: Dimensions }
 export interface Cluster {
   idea_ids: string[]; titles: Record<string, string>; max_similarity: number;
   details: Record<string, { department: string; description: string; status: string }>;
@@ -51,7 +53,7 @@ const post = <T,>(path: string, body: unknown) => call<T>(path, { method: "POST"
 
 export const overlapApi = {
   config: () => call<{ embedding_provider: string; llm_provider: string; thresholds: Record<string, number> }>("/config"),
-  check: (f: IdeaFields & { exclude_id?: string }) => post<{ matches: Match[] }>("/check", f),
+  check: (f: IdeaFields & { exclude_id?: string; details?: Record<string, string | null | undefined> }) => post<{ matches: Match[] }>("/check", f),
   similar: (id: string) => call<{ matches: Match[] }>(`/ideas/${id}/similar`),
   clusters: () => call<ClustersResponse>("/clusters"),
   explain: (ids: string[]) => post<Explanation>("/explain", { idea_ids: ids }),
