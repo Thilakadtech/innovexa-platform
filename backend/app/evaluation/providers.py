@@ -43,6 +43,38 @@ class PartialReply(ValueError):
         self.data, self.missing = data, missing
 
 
+def drop_incomplete_items(schema, data: dict, dropped: Optional[list] = None) -> dict:
+    """Remove list entries that lack required fields (e.g. a priority without `connection`), repeatedly, so one
+    malformed entry does not discard a whole assessment. Nothing is invented; removed entries are reported."""
+    from pydantic import ValidationError
+    for _ in range(20):
+        try:
+            schema.model_validate(data)
+            return data
+        except ValidationError as exc:
+            hit = False
+            for e in exc.errors():
+                loc = list(e["loc"])
+                idx = max((i for i, k in enumerate(loc) if isinstance(k, int)), default=None)
+                if idx is None or len(loc) < 2:
+                    continue
+                parent = data
+                try:
+                    for k in loc[:idx]:
+                        parent = parent[k]
+                    if isinstance(parent, list) and loc[idx] < len(parent):
+                        parent.pop(loc[idx])
+                        if dropped is not None:
+                            dropped.append(".".join(str(k) for k in loc[:idx]))
+                        hit = True
+                        break  # indices shift: validate again
+                except (KeyError, IndexError, TypeError):
+                    continue
+            if not hit:
+                return data
+    return data
+
+
 def parse_output(text: str, schema):
     from pydantic import ValidationError
     if not text:
@@ -55,10 +87,16 @@ def parse_output(text: str, schema):
             data = json.loads(raw)
         except ValueError:
             raise exc
-        missing = [str(e["loc"][0]) for e in exc.errors() if e["type"] == "missing" and len(e["loc"]) == 1]
-        if isinstance(data, dict) and missing:
-            raise PartialReply(data, missing, exc) from exc
-        raise
+        if not isinstance(data, dict):
+            raise
+        data = drop_incomplete_items(schema, data)
+        try:
+            return schema.model_validate(data)
+        except ValidationError as exc2:
+            missing = [str(e["loc"][0]) for e in exc2.errors() if e["type"] == "missing" and len(e["loc"]) == 1]
+            if missing:
+                raise PartialReply(data, missing, exc2) from exc
+            raise exc2 from exc
 
 
 class ProviderError(RuntimeError):
@@ -101,10 +139,28 @@ def _strip(o, keys):
     return o
 
 
+def _skeleton(node, defs):
+    if "$ref" in node:
+        return _skeleton(defs[node["$ref"].split("/")[-1]], defs)
+    if "anyOf" in node:
+        opts = [o for o in node["anyOf"] if o.get("type") != "null"]
+        return _skeleton(opts[0], defs) if opts else None
+    if "enum" in node:
+        return "|".join(map(str, node["enum"]))
+    if node.get("type") == "object" or "properties" in node:
+        return {k: _skeleton(v, defs) for k, v in node.get("properties", {}).items()}
+    if node.get("type") == "array":
+        return [_skeleton(node.get("items", {}), defs)]
+    return node.get("type") or "any"
+
+
 def schema_text(schema, detail: str = "full") -> str:
-    """The JSON Schema as compact text for prompts: titles dropped; descriptions too when detail="minimal"."""
-    keys = {"title"} if detail == "full" else {"title", "description"}
-    return json.dumps(_strip(schema.model_json_schema(), keys), separators=(",", ":"), ensure_ascii=False)
+    """The output shape as compact prompt text. "full": the JSON Schema without titles. "minimal" (small plans):
+    a skeleton of every key with its type or allowed values, about a third of the size."""
+    js = schema.model_json_schema()
+    if detail == "minimal":
+        return json.dumps(_skeleton(js, js.get("$defs", {})), separators=(",", ":"), ensure_ascii=False)
+    return json.dumps(_strip(js, {"title"}), separators=(",", ":"), ensure_ascii=False)
 
 
 def _retry_after(exc, msg: str) -> float:
@@ -276,6 +332,10 @@ class Provider:
         extra = self._call(lambda: self._generate(system, user, _Any, model, sub), settings)
         got = extra.model_dump()
         merged = {**pr.data, **{k: v for k, v in got.items() if k in pr.missing}}
+        dropped: list = []
+        merged = drop_incomplete_items(AssessmentV5, merged, dropped)
+        if dropped:
+            settings["dropped_incomplete_items"] = dropped
         return AssessmentV5.model_validate(merged)
 
     def generate(self, system: str, user: str, schema, model: Optional[str] = None):
@@ -385,7 +445,9 @@ class OpenAICompatibleProvider(Provider):
         client = openai.OpenAI(api_key=self.api_key(), base_url=self.base_url(),
                                timeout=AI_TIMEOUT_SECONDS, max_retries=AI_MAX_RETRIES)
         detail = settings.get("schema_detail", "full")
-        with_schema = system + "\n\nReturn JSON matching this JSON Schema:\n" + schema_text(schema, detail)
+        with_schema = system + ("\n\nReturn JSON matching this JSON Schema:\n" if detail == "full" else
+                                "\n\nReturn one JSON object with exactly this shape (every key; a|b means one of "
+                                "those values; [x] means a list):\n") + schema_text(schema, detail)
         # Most constrained first. OpenAI-compatible servers differ (Groq, OpenRouter, Ollama, vLLM...): a server
         # that rejects a parameter gets the next, looser request. What was used is recorded in `settings`.
         # The schema is always in the prompt: some servers accept json_schema but do not enforce it (Groq's
@@ -393,7 +455,7 @@ class OpenAICompatibleProvider(Provider):
         # json_object (valid JSON guaranteed) plus the schema in the prompt is used instead.
         ladder = [
             ("json_schema", with_schema, {"temperature": TEMPERATURE, "seed": SEED, "response_format": {
-                "type": "json_schema", "json_schema": {"name": schema.__name__, "schema": json.loads(schema_text(schema, detail))}}}),
+                "type": "json_schema", "json_schema": {"name": schema.__name__, "schema": json.loads(schema_text(schema, "full"))}}}),
             ("json_object", with_schema, {"temperature": TEMPERATURE, "seed": SEED, "response_format": {"type": "json_object"}}),
             ("json_object", with_schema, {"temperature": TEMPERATURE, "response_format": {"type": "json_object"}}),
             ("prompt_only", with_schema, {"temperature": TEMPERATURE}),
@@ -428,6 +490,14 @@ class OpenAICompatibleProvider(Provider):
 
     def schema_copies(self, model: str) -> int:
         return 2 if self.enforces_json_schema(model) else 1
+
+    GROQ_DEFAULT_BUDGET = 6000  # estimated tokens: leaves room for the answer within a 7-8K per-minute free plan
+
+    def input_budget(self, model: str) -> Optional[int]:
+        b = super().input_budget(model)
+        if b is None and "groq.com" in (self.base_url() or "").lower():
+            return self.GROQ_DEFAULT_BUDGET  # set "Max input tokens" on the model to use more on a paid plan
+        return b
 
     def enforces_json_schema(self, model: str) -> bool:
         """Groq enforces json_schema only for a few models and treats it as best effort otherwise, so it is

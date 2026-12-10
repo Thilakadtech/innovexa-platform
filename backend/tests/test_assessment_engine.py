@@ -724,7 +724,7 @@ def test_O_request_over_the_models_token_limit_is_shortened_and_succeeds(client,
     assert gs["shortened_sources"][0]["shown"] > 2000  # calibrated to the provider's count: documents are not dropped
     # Groq: json_schema is not enforced for open models, so json_object + the schema in the prompt; thinking off.
     assert all(s.get("response_format", {}).get("type") != "json_schema" for s in sent)
-    assert "Return JSON matching this JSON Schema" in last["messages"][0]["content"]
+    assert "exactly this shape" in last["messages"][0]["content"]  # compact skeleton on a small plan
     assert last["reasoning_effort"] == "none" and gs["output"] == "json_object"
     # The learned limit sizes the next request correctly first time: no second rejection.
     n = len(sent)
@@ -860,3 +860,15 @@ def test_O_offline_handles_company_priorities_beyond_the_demo_ids(client, techwa
     tw = submit(client, TW, WLP)
     ev = client.get(f"/api/ideas/{tw}", headers=TW_REV).json()["evaluation"]
     assert ev["status"] == "done", ev["error"]
+
+
+def test_O_list_entries_missing_required_fields_are_dropped_not_the_whole_assessment():
+    """Live Groq 10 Dec: 'strategic_alignment.priorities.0.connection Field required' discarded the whole reply."""
+    from app.evaluation.schema import AssessmentV5
+    user = "Assess the selected idea revision IDEA-1 r1.\nPermitted source ids (cite only these): IDEA-1.description"
+    data = json.loads(good_reply("", user))
+    sa = data.get("strategic_alignment") or {}
+    sa["priorities"] = [{"priority_id": "priority-01", "rationale": "x"}]  # no connection
+    data["strategic_alignment"] = {**{"classification": "weak", "explanation": "x"}, **sa}
+    out = providers.parse_output(json.dumps(data), AssessmentV5)
+    assert out.strategic_alignment.priorities == []
