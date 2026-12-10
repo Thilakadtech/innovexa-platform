@@ -2,7 +2,7 @@
 
 Platform admin creates the company -> admin accepts, departments, profile (+ company doc), scoring criterion,
 policy budget limit -> invites Leadership, a department head (reports to Leadership), a reviewer and two employees
-(report to the department head) -> launch -> employees submit ideas (with attachments), AI assessment (offline here),
+(report to the department head) -> launch -> problem statements with evidence -> ideas linked to them (with attachments), AI assessment (offline here),
 duplicate check -> manager approves within limit -> manager endorses an over-limit idea, Leadership decides ->
 Leadership one-step decision from Under Review -> initiative: start, milestone, measurement plan (baseline, target),
 target approval, reported result, independent verification, outcome -> value card -> role guards, isolation, phone.
@@ -225,8 +225,28 @@ with sync_playwright() as p:
     check("PW-09", "All invitees set passwords; role menus and route guards match roles", c09)
 
     # ---------------------------------------------------------------- ideas
-    def submit_idea(pg, text, fname, fbody, key, stage="A proposed solution"):
-        pg.goto(B + "/submit")
+    def file_problem(pg, title, statement, evidence, key, idea=None):
+        """Problem-first flow: file a problem statement (optionally with an idea) through /problems/new."""
+        pg.goto(B + "/problems/new")
+        pg.locator("#title").fill(title)
+        pg.locator("#statement").fill(statement)
+        pg.locator("#affected").fill("Hub dispatch team and drivers (fictional)")
+        pg.locator("#frequency").fill("Every working day")
+        pg.locator("#evidence").fill(evidence)
+        if idea:
+            pg.get_by_text("I also have an idea to solve it").click()
+            pg.locator("#idea").fill(idea)
+            pg.get_by_role("button", name="File problem and idea").click()
+            pg.wait_for_url(re.compile(r"/ideas/IDEA-\d+"), timeout=20000)
+            state[key] = pg.url.split("/ideas/")[1].split("?")[0]
+        else:
+            pg.get_by_role("button", name="File problem", exact=True).click()
+            pg.wait_for_url(re.compile(r"/problems/PRB-\d+"), timeout=20000)
+            state[key] = pg.url.split("/problems/")[1].split("?")[0]
+        return state[key]
+
+    def submit_idea(pg, text, fname, fbody, key, stage="A proposed solution", problem=None):
+        pg.goto(B + "/submit" + (f"?problem={problem}" if problem else ""))
         pg.get_by_role("radio", name=re.compile(stage)).click()
         pg.get_by_label(re.compile("Describe your idea")).fill(text)
         if fname:
@@ -237,16 +257,34 @@ with sync_playwright() as p:
         state[key] = pg.url.split("/ideas/")[1].split("?")[0]
         return state[key]
 
+    def c09b():
+        esha = use(state["pg_esha"])
+        esha.goto(B + "/submit")
+        expect(esha.get_by_text("Which problem does it solve?")).to_be_visible()
+        esha.get_by_role("radio", name=re.compile("A proposed solution")).click()
+        esha.get_by_label(re.compile("Describe your idea")).fill("An idea with no problem picked should not be submittable.")
+        expect(esha.get_by_role("button", name="Submit idea")).to_be_disabled()
+        r = api(esha, "POST", "/api/ideas", {"description": "No problem linked, should be refused by the API."})
+        assert r["status"] == 422, f"idea without a problem returned {r['status']}"
+        prb = file_problem(esha, "Vans leave the hub half full",
+                           "Vans leave Hub 1 half full because parcels are loaded in arrival order, so drivers make extra trips.",
+                           "Dispatch log for Nov 2026 shows 14 trips per van per day at 52% average load (fictional).", "prb_a")
+        expect(esha.get_by_text("Vans leave the hub half full").first).to_be_visible()
+        shot(esha, "09b-problem-filed")
+        return f"Submit disabled and API 422 without a problem; filed {prb}"
+    check("PW-09b", "Problem-first: an idea needs a linked problem; employee files a problem statement with evidence", c09b)
+
     def c10():
         esha = use(state["pg_esha"])
         iid = submit_idea(esha, "Batch parcels by postcode before vans leave the warehouse so each van makes fewer trips and we cut fuel cost per parcel.",
                           "route-batching-notes.txt",
                           b"Route batching pilot notes\nToday vans leave half full; drivers average 14 trips a day. "
-                          b"Batching by postcode could cut trips to 10 and save about 12 hours of driver time a week per hub.", "idea_a")
+                          b"Batching by postcode could cut trips to 10 and save about 12 hours of driver time a week per hub.", "idea_a",
+                          problem=state["prb_a"])
         expect(esha.get_by_text("route-batching-notes.txt").first).to_be_visible()
         shot(esha, "10-idea-a-submitted")
         return iid
-    check("PW-10", "Employee submits idea A with an attachment; AI drafts the form from the file", c10)
+    check("PW-10", "Employee submits idea A for that problem with an attachment; AI drafts the form from the file", c10)
 
     def c11():
         esha = use(state["pg_esha"])
@@ -264,7 +302,7 @@ with sync_playwright() as p:
 
     def c12():
         omar = use(state["pg_omar"])
-        omar.goto(B + "/submit")
+        omar.goto(B + f"/submit?problem={state['prb_a']}")
         omar.get_by_role("radio", name=re.compile("A proposed solution")).click()
         omar.get_by_label(re.compile("Describe your idea")).fill(
             "Group parcels by postcode before the vans leave so each van does fewer trips and fuel cost per parcel drops.")
@@ -283,21 +321,27 @@ with sync_playwright() as p:
 
     def c13():
         esha = use(state["pg_esha"])
+        file_problem(esha, "Hub 3 storage space sits unused",
+                     "Hub 3 runs at about half capacity, so we pay rent on space that earns nothing.",
+                     "Warehouse utilisation report Oct 2026: Hub 3 at 55% of rack capacity (fictional).", "prb_c")
         iid = submit_idea(esha, "Open a B2B storage service in our under-used Hub 3 for small furniture brands, charging per pallet per month.",
                           "b2b-storage-case.txt",
                           b"B2B storage case\nHub 3 runs at 55% capacity. Fitting racks costs about INR 4,00,000. "
                           b"Six furniture brands asked about storage; at INR 900 per pallet per month this could earn INR 9 lakh a year.",
-                          "idea_c", stage="A proposed solution")
+                          "idea_c", stage="A proposed solution", problem=state["prb_c"])
         shot(esha, "13-idea-c-submitted")
         return iid
     check("PW-13", "Employee submits idea C (revenue growth, needs INR 4 lakh, above the limit)", c13)
 
     def c14():
         omar = use(state["pg_omar"])
-        iid = submit_idea(omar, "Send customers a WhatsApp message with a 30-minute delivery window so fewer deliveries fail on the first attempt.",
-                          None, None, "idea_d")
+        iid = file_problem(omar, "Many first delivery attempts fail",
+                           "Customers are often out when the van arrives, so parcels come back and are re-delivered next day.",
+                           "Returns dashboard Nov 2026: 9% of parcels needed a second attempt (fictional).", "idea_d",
+                           idea="Send customers a WhatsApp message with a 30-minute delivery window so fewer deliveries fail on the first attempt.")
+        shot(omar, "14-problem-and-idea-filed")
         return iid
-    check("PW-14", "Second employee submits idea D (for the Leadership one-step decision)", c14)
+    check("PW-14", "Second employee files a problem and idea D together (File problem and idea)", c14)
 
     # ---------------------------------------------------------------- decisions
     def open_idea(pg, iid):
