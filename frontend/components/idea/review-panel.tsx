@@ -140,11 +140,11 @@ function RoutingDialog({ detail, onChanged }: { detail: IdeaDetail; onChanged: (
           <DialogTitle>Confirm routing for {i.id}</DialogTitle>
           <DialogDescription>{hasManager
             ? "You decide this idea. Within the budget limit your approval is final; above it, leadership approves. Consults are optional."
-            : "You choose who reviews. Cost decides whether a department head or leadership approves."}</DialogDescription>
+            : "Within the budget limit the department head decides; above it, leadership. Leadership can decide any idea directly. Consults are optional."}</DialogDescription>
         </DialogHeader>
         <div className="space-y-4 text-sm">
           <div className="space-y-2">
-            <Label>{hasManager ? "Departments involved" : "Participating departments (each reviews independently)"}</Label>
+            <Label>Departments involved</Label>
             <div className="grid grid-cols-3 gap-1.5">
               {(meta?.departments ?? suggested).map((d) => (
                 <label key={d} className="flex items-center gap-1.5 text-xs">
@@ -155,7 +155,7 @@ function RoutingDialog({ detail, onChanged }: { detail: IdeaDetail; onChanged: (
             </div>
             <label className="flex items-center gap-1.5 text-xs"><Checkbox checked={companyWide} onCheckedChange={(c) => setCompanyWide(!!c)} /> Company-wide reach</label>
           </div>
-          {hasManager && depts.length > 0 && (
+          {depts.length > 0 && (
             <div className="space-y-2">
               <Label>Ask a department for a consult (optional)</Label>
               <div className="flex flex-wrap gap-3">
@@ -163,7 +163,7 @@ function RoutingDialog({ detail, onChanged }: { detail: IdeaDetail; onChanged: (
                   <label key={d} className="flex items-center gap-1.5 text-xs"><Checkbox checked={consults.includes(d)} onCheckedChange={() => setConsults(toggle(consults, d))} /> {d}</label>
                 ))}
               </div>
-              <p className="text-muted-foreground text-xs">A reviewer from that department adds a recommendation before you decide.</p>
+              <p className="text-muted-foreground text-xs">A reviewer from that department adds a recommendation before the decision.</p>
             </div>
           )}
           <div className="grid gap-3 sm:grid-cols-3">

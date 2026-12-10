@@ -98,7 +98,7 @@ export const STATUS_DOT: Record<IdeaStatus, string> = {
 /** One plain line per status: what it means and who acts next (UX spec section 9). */
 export const STATUS_HELP: Record<IdeaStatus, string> = {
   Submitted: "Waiting for the reporting manager (or a reviewer) to pick it up",
-  "Under Review": "The manager is reviewing it",
+  "Under Review": "Being reviewed by the manager or an approver",
   "Needs Revision": "The submitter needs to update it",
   "Decision Pending": "Above the budget limit: waiting for leadership's decision",
   Approved: "Approved. The submitter owns it: build the team and plan the milestones",

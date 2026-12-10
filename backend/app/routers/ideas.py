@@ -89,12 +89,13 @@ def my_action(session: Session, actor: Actor, idea: Idea) -> Optional[str]:
     if is_submitter(actor, idea):
         return "revise" if idea.status == Status.NEEDS_REVISION else None
     manager = is_line_manager(actor, idea)
-    if idea.status == Status.SUBMITTED and (manager or (actor.has(Role.REV) and not idea.manager_id)):
+    if idea.status == Status.SUBMITTED and (manager or (not idea.manager_id and (
+            actor.has(Role.REV, Role.LDR) or (actor.has(Role.DEP) and actor.department == idea.department)))):
         return "triage"
     if idea.status == Status.UNDER_REVIEW:
         if any(a.status != "submitted" and can_review(actor, idea, a) for a in assignments(session, idea.id)):
             return "review"
-        if manager:
+        if manager or check(session, actor, idea, Status.APPROVED)[0]:
             return "decide"
     if idea.status == Status.DECISION_PENDING:
         if check(session, actor, idea, Status.APPROVED)[0]:
@@ -272,7 +273,7 @@ def detail(idea_id: str, user: Actor = Depends(current_user), session: Session =
         "actions": actions(session, user, idea),
         "allowed_transitions": [a["to"] for a in actions(session, user, idea) if a["enabled"]],
         "can_revise": is_submitter(user, idea) and idea.status in REVISABLE,
-        "can_route": (user.has(Role.REV) or is_line_manager(user, idea)) and not is_submitter(user, idea)
+        "can_route": (user.has(Role.REV, Role.DEP, Role.LDR) or is_line_manager(user, idea)) and not is_submitter(user, idea)
                      and idea.status in (Status.SUBMITTED, Status.UNDER_REVIEW, Status.PARKED),
         "is_submitter": is_submitter(user, idea),
         "is_manager": is_line_manager(user, idea),
@@ -364,8 +365,8 @@ def set_routing(idea_id: str, body: RoutingIn, user: Actor = Depends(current_use
     """Reviewer confirms participating departments, required reviews and the policy inputs.
     The AI only proposes departments; it never assigns."""
     idea = get_idea(session, idea_id, user)
-    if not (user.has(Role.REV) or is_line_manager(user, idea)):
-        raise HTTPException(403, "Only the reporting manager or a reviewer can confirm routing")
+    if not (user.has(Role.REV, Role.DEP, Role.LDR) or is_line_manager(user, idea)):
+        raise HTTPException(403, "Only the reporting manager, a reviewer or an approver can confirm routing")
     if is_submitter(user, idea):
         raise HTTPException(403, "You cannot route your own idea; another reviewer must triage it")
     if idea.status not in (Status.SUBMITTED, Status.UNDER_REVIEW, Status.PARKED):
@@ -388,13 +389,13 @@ def set_routing(idea_id: str, body: RoutingIn, user: Actor = Depends(current_use
     rows = assignments(session, idea_id)
     have_dept = {a.department for a in rows if a.kind == "department"}
     have_sme = {a.sme_area for a in rows if a.kind == "sme"}
-    keep = depts if not idea.manager_id else [d for d in body.consult_departments if d in depts]
+    review_depts = [d for d in body.consult_departments if d in depts]  # consults only, when asked
+    keep = review_depts
     for a in rows:  # drop pending reviews for departments no longer involved (submitted ones are kept)
         if a.kind == "department" and a.department not in keep and a.status == "pending":
             session.delete(a)
     # With a reporting manager, the manager reviews the idea; other departments are consults only when
     # explicitly requested (consult_departments). Without one, every participating department reviews.
-    review_depts = depts if not idea.manager_id else [d for d in body.consult_departments if d in depts]
     for d in review_depts:
         if d not in have_dept:
             session.add(ReviewAssignment(idea_id=idea_id, kind="department", department=d, assigned_by=user.name))

@@ -12,6 +12,7 @@ def go(c, iid, who, to, reason=None, code=200):
 
 
 def route(c, iid, **kw):
+    kw.setdefault("consult_departments", kw.get("departments", []))  # these scenarios ask every department
     r = c.post(f"/api/ideas/{iid}/routing", headers=MGR, json=kw)
     assert r.status_code == 200, r.text
     return r.json()

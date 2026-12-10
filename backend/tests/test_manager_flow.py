@@ -120,3 +120,29 @@ def test_people_reporting_manager(client):
     assert people["u-rahul"]["manager_name"] == "Ravi Kumar"
     assert client.get("/api/me", headers=RAVI).json()["is_manager"] is True
     assert client.get("/api/me", headers=EMP).json()["is_manager"] is False
+
+
+def test_leadership_decides_directly_without_extra_hop(client):
+    # Rahul reports to Sunita (Leadership). Above the limit, she triages and approves in one go.
+    client.put("/api/tenant/people/u-rahul", headers=ADMIN,
+               json={"department": "Dev", "title": "Software developer", "roles": ["EMP"], "manager_id": "u-sunita"})
+    iid = submit(client)["idea"]["id"]
+    assert {i["id"]: i["my_action"] for i in client.get("/api/ideas?action=true", headers=SUNITA).json()}[iid] == "triage"
+    route(client, iid, who=SUNITA, inv=500000)
+    go(client, iid, SUNITA, "Under Review")
+    d = client.get(f"/api/ideas/{iid}", headers=SUNITA).json()
+    labels = [a["label"] for a in d["actions"] if a["enabled"]]
+    assert "Approve" in labels and not any("leadership" in x for x in labels)
+    d = go(client, iid, SUNITA, "Approved", "Funded.")
+    assert d["idea"]["status"] == "Approved" and d["initiative"]["owner_id"] == "u-rahul"
+
+
+def test_leadership_triages_and_decides_when_no_manager(client):
+    client.put("/api/tenant/people/u-rahul", headers=ADMIN,
+               json={"department": "Dev", "title": "Software developer", "roles": ["EMP"], "manager_id": None})
+    iid = submit(client)["idea"]["id"]
+    assert iid in {i["id"] for i in client.get("/api/ideas?action=true", headers=SUNITA).json()}
+    d = route(client, iid, who=SUNITA, inv=10000)
+    assert d["reviews"] == [] and d["route"]["route"] == "department_head"
+    go(client, iid, SUNITA, "Under Review")
+    assert go(client, iid, SUNITA, "Approved", "Go ahead.")["idea"]["status"] == "Approved"

@@ -64,8 +64,8 @@ def _check(session: Session, actor: Actor, idea: Idea, to: str) -> tuple[bool, s
         return (True, "") if is_submitter(actor, idea) else (False, "Only the submitter can withdraw.")
     manager = is_line_manager(actor, idea)
     if frm == S.SUBMITTED and to == S.UNDER_REVIEW:
-        if not (actor.has(Role.REV) or manager):
-            return False, "Only the reporting manager or a reviewer can start the review."
+        if not (actor.has(Role.REV, Role.DEP, Role.LDR) or manager):
+            return False, "Only the reporting manager, a reviewer or an approver can start the review."
         if not idea.participating_departments:
             return False, "Confirm the participating departments and reviewers first."
         return True, ""
@@ -74,7 +74,7 @@ def _check(session: Session, actor: Actor, idea: Idea, to: str) -> tuple[bool, s
             return False, "Only a reviewer or approver can revisit a parked idea."
         return True, ""
     if frm == S.UNDER_REVIEW and to == S.NEEDS_REVISION:
-        return (True, "") if (actor.has(Role.REV, Role.SME) or manager) else (
+        return (True, "") if (actor.has(Role.REV, Role.SME, Role.DEP, Role.LDR) or manager) else (
             False, "Only the reporting manager, a reviewer or a specialist can ask for changes.")
     if frm == S.UNDER_REVIEW and to == S.DECISION_PENDING:
         if not (actor.has(Role.REV) or manager):
@@ -83,6 +83,16 @@ def _check(session: Session, actor: Actor, idea: Idea, to: str) -> tuple[bool, s
         return (True, "") if ready["ready"] else (False, "Not ready: " + " ".join(ready["blockers"]))
     if frm == S.UNDER_REVIEW and to in (S.APPROVED, S.REJECTED):
         route = compute_route(session, idea)
+        if actor.has(Role.LDR) and route["route"] != "hold":
+            # Leadership decides directly on any route: no hand-off to itself (user feedback, 10 Dec).
+            ok, why = can_decide(actor, idea, route)
+            if not ok:
+                return False, why
+            if to == S.APPROVED:
+                ready = review_readiness(session, idea, route)
+                if not ready["ready"]:
+                    return False, "Not ready: " + " ".join(ready["blockers"])
+            return True, ""
         if route["route"] == "leadership":
             return False, "Above the budget limit: send it to leadership for the decision."
         if route["route"] not in ("manager", "department_head"):
@@ -120,8 +130,7 @@ def actions(session: Session, actor: Actor, idea: Idea) -> list[dict]:
                 route = route or compute_route(session, idea)
                 if route["route"] == "leadership":
                     label = "Endorse and send to leadership"
-                elif route["route"] in ("manager", "department_head") and any(
-                        a.get("to") == S.APPROVED for a in out):
+                if any(a.get("to") == S.APPROVED and a["enabled"] for a in out):
                     continue  # the decider approves directly; no extra hand-off step
             out.append({"to": to, "label": label, "enabled": ok, "why": why,
                         "reason_required": to in REASON_REQUIRED})

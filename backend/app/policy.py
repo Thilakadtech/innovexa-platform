@@ -107,16 +107,16 @@ def compute_route(session: Session, idea: Idea, policy: Optional[ApprovalPolicy]
                    approver_roles=[Role.DEP, Role.LDR], approver_department=depts[0])
         out["reasons"].append(f"No reporting manager is set for the submitter, and the investment "
                               f"{inr(idea.investment_inr)} is within {inr(p.threshold_inr)}: the {depts[0]} "
-                              f"department head decides after the department reviews.")
+                              f"department head (or leadership) decides.")
+    out["required_departments"] = []  # departments are optional consults the triager adds (user feedback, 10 Dec)
     if manager:
-        out["required_departments"] = []  # other departments are optional consults the manager adds
         out["manager_id"], out["manager_name"] = manager.id, manager.name
     if out["route"] == "manager":
         out["next_action"] = f"{out['manager_name']} reviews it and approves, rejects or asks for changes."
     elif out["route"] == "leadership":
-        out["next_action"] = "Collect any consults, then send it to leadership for the decision."
+        out["next_action"] = "Leadership approves or rejects it (a manager or reviewer endorses and sends it on)."
     else:
-        out["next_action"] = "Collect the required reviews, then move to Decision Pending."
+        out["next_action"] = f"The {depts[0]} department head or leadership approves, rejects or asks for changes."
     if out["route_outdated"]:
         out["reasons"].append(f"Routed under policy v{p.version}; policy v{active.version} is now active. "
                               "A reviewer can re-route explicitly; until then this route stands.")
@@ -152,8 +152,6 @@ def review_readiness(session: Session, idea: Idea, route: dict) -> dict:
     """Can the idea move from Under Review to Decision Pending? (PRD transition guard)"""
     rows = session.exec(select(ReviewAssignment).where(ReviewAssignment.idea_id == idea.id)).all()
     blockers = []
-    if not rows and not idea.manager_id:
-        blockers.append("No reviewers assigned yet.")
     for a in rows:
         if not a.required:
             continue
@@ -166,10 +164,6 @@ def review_readiness(session: Session, idea: Idea, route: dict) -> dict:
             blockers.append(f"{who} raised an unresolved blocking concern.")
     if route.get("sme_required") and not any(a.kind == "sme" for a in rows):
         blockers.append("Policy requires a specialist (SME) review: assign one.")
-    covered = {a.department for a in rows if a.kind == "department"}
-    for d in route.get("required_departments") or []:
-        if d not in covered:
-            blockers.append(f"No {d} review assigned.")
     if route["route"] == "hold":
         blockers.append(route["next_action"])
     return {"ready": not blockers, "blockers": blockers}
