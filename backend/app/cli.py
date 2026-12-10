@@ -39,10 +39,17 @@ def main(argv=None) -> int:
     u.add_argument("--title", default=""); u.add_argument("--roles", default="EMP")
     sp = sub.add_parser("set-password"); sp.add_argument("--email", required=True)
     sub.add_parser("list-tenants")
+    sub.add_parser("reset-demo", help="Wipe the demo company's content and reload the clean demo dataset")
     pa = sub.add_parser("create-platform-admin"); pa.add_argument("--name", required=True); pa.add_argument("--email", required=True)
     args = p.parse_args(argv)
     migrate(engine, DATABASE_URL)
 
+    if args.cmd == "reset-demo":
+        from .demo_dataset import apply_demo_dataset
+        counts = apply_demo_dataset(engine, force=True)
+        print("No demo company found." if counts is None else
+              f"Demo company reset. Removed: { {k: v for k, v in counts.items() if v} }")
+        return 0
     with Session(engine) as s:
         if args.cmd == "list-tenants":
             for t in s.exec(select(Tenant)).all():

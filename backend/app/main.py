@@ -43,6 +43,8 @@ async def lifespan(_app: FastAPI):
                 loaded["delivery"].seed(s)
             if "overlap" in loaded:
                 seed_demo_links(s)
+    from .demo_dataset import apply_demo_dataset
+    apply_demo_dataset(engine)  # once per dataset version; demo company only (see app/demo_dataset.py)
     with Session(engine) as s:
         from .seed import ensure_platform
         ensure_platform(s, demo_identity=DEMO_MODE)
