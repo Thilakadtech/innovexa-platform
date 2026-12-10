@@ -39,6 +39,8 @@ def test_delivery_measurements_show_as_measured_and_verified_separately(demo):
             assert all("metric" in m and "value" in m for m in v["measured"])
             assert all(m.get("verified_by") for m in v["verified"])
             assert v["realisation"] in ("measured", "verified")
+            if v["verified"]:  # no stale "what would show the value is real" list once verified
+                assert v["realisation"] == "verified" and v["evidence_needed"] == []
     assert seen
 
 
