@@ -181,6 +181,11 @@ function Submit() {
                 <h2 id="problem-h" className="flex items-center gap-2 text-base font-semibold"><Target className="text-brand size-4" /> Which problem does it solve?{problemFirst && <span className="text-destructive">*</span>}</h2>
                 <p className="text-muted-foreground text-xs">Every idea starts from a problem statement. Pick one or more, or file a new one with its evidence. The AI judges your idea against them.</p>
               </div>
+              {params.get("filed") === "1" && (
+                <div role="status" className="flex items-center gap-2 rounded-xl bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
+                  <Check className="size-4" aria-hidden /> Problem filed and linked below. Now describe your idea.
+                </div>
+              )}
               <ProblemPicker value={problemIds} onChange={setProblemIds} />
             </section>
             <section aria-labelledby="bring-h" className="space-y-3">

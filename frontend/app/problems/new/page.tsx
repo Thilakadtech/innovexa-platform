@@ -44,7 +44,6 @@ function NewProblem() {
   const [f, setF] = useState({ title: "", department: "", statement: "", affected: "", frequency: "", impact: "", evidence: "" })
   const [files, setFiles] = useState<Attachment[]>([])
   const [withIdea, setWithIdea] = useState(false)
-  const [idea, setIdea] = useState({ description: "", expected_impact: "" })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
   const canIdea = !!user && hasRole(user, "EMP")
@@ -65,16 +64,15 @@ function NewProblem() {
     { label: "How often and what it costs", done: !!(f.frequency.trim() && f.impact.trim()) },
     { label: "Attach proof (data, tickets, survey)", done: files.length > 0 },
   ]
-  const ready = checks.filter((c) => c.required).every((c) => c.done) && (!withIdea || idea.description.trim().length >= 10)
+  const ready = checks.filter((c) => c.required).every((c) => c.done)
 
   const submit = async () => {
     setBusy(true); setError("")
     try {
-      const body: Record<string, unknown> = { ...f, attachment_ids: files.map((a) => a.id) }
-      if (withIdea) body.idea = { description: idea.description, expected_impact: idea.expected_impact, maturity_stage: 2 }
+      const body = { ...f, attachment_ids: files.map((a) => a.id) }
       const d = await apiFetch<ProblemDetail>("/api/problems", { method: "POST", body: JSON.stringify(body) })
-      if (d.created_idea) router.push(`/ideas/${d.created_idea}?new=1`)
-      else if (thenSubmit) router.push(`/submit?problem=${d.problem.id}`)
+      // "I also have an idea" continues to the full Share an idea screen with this problem already linked.
+      if (withIdea || thenSubmit) router.push(`/submit?problem=${d.problem.id}&filed=1`)
       else router.push(`/problems/${d.problem.id}?new=1`)
     } catch (e) { setError((e as Error).message); setBusy(false) }
   }
@@ -124,15 +122,8 @@ function NewProblem() {
                 <label className="flex cursor-pointer items-start gap-3">
                   <Checkbox checked={withIdea} onCheckedChange={(v) => setWithIdea(!!v)} className="mt-0.5" aria-labelledby="i-h" />
                   <span><span id="i-h" className="flex items-center gap-2 text-sm font-semibold"><Lightbulb className="text-brand size-4" /> I also have an idea to solve it</span>
-                    <span className="text-muted-foreground block text-xs">Optional. It is submitted with the problem and linked to it. Others can still add their ideas.</span></span>
+                    <span className="text-muted-foreground block text-xs">Optional. After filing, you continue to Share an idea with this problem already linked. Others can still add their ideas.</span></span>
                 </label>
-                {withIdea && (
-                  <div className="space-y-4 pl-7">
-                    <Field id="idea" label="Your idea" required><Textarea id="idea" rows={3} value={idea.description} onChange={(e) => setIdea({ ...idea, description: e.target.value })} placeholder="What would you do about it?" /></Field>
-                    <Field id="iimpact" label="What would it change?"><Textarea id="iimpact" rows={2} value={idea.expected_impact} onChange={(e) => setIdea({ ...idea, expected_impact: e.target.value })} /></Field>
-                    <p className="text-muted-foreground text-xs">You can add detail, documents and a team later from the idea page.</p>
-                  </div>
-                )}
               </section>
             )}
           </CardContent>
@@ -151,7 +142,7 @@ function NewProblem() {
               </ul>
               {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
               <Button size="lg" className="w-full" onClick={submit} disabled={!ready || busy}>
-                {busy ? <Loader2 className="animate-spin" /> : <Send />} {busy ? "Filing…" : withIdea ? "File problem and idea" : "File problem"}
+                {busy ? <Loader2 className="animate-spin" /> : <Send />} {busy ? "Filing…" : withIdea ? "File problem and add my idea" : "File problem"}
               </Button>
               <p className="text-muted-foreground flex gap-2 text-xs"><Sparkles className="text-brand size-4 shrink-0" /> The AI checks clarity, severity, evidence and the value to the company of solving it. People validate it; the AI never does.</p>
             </CardContent>
