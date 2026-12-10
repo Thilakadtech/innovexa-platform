@@ -750,7 +750,7 @@ def test_O_rate_limit_gives_a_plain_message_without_provider_internals(client, m
     tw = submit(client, TW, WLP)
     client.post(f"/api/ideas/{tw}/evaluate", headers=TW_REV, json={"provider": "openai"})
     ev = client.get(f"/api/ideas/{tw}", headers=TW_REV).json()["evaluation"]
-    assert ev["fallback"] is True and "rate limit reached" in ev["error"] and "org_SECRET" not in ev["error"]
+    assert ev["fallback"] is True and "daily limit reached" in ev["error"] and "org_SECRET" not in ev["error"]
     assert "This is not a live AI result" in ev["error"]
 
 
@@ -786,3 +786,77 @@ def test_O_failed_live_attempts_are_recorded_on_fallback(client, monkeypatch, te
     assert ev["fallback"] is True
     tried = ev["generation_settings"]["live_attempts"]
     assert len(tried) == 2 and all(t["output"] == "json_object" and t["estimated_input_tokens"] for t in tried)
+
+
+def _fake_openai(monkeypatch, create):
+    import openai
+
+    class FakeClient:
+        def __init__(self, **kw):
+            self.chat = type("Chat", (), {"completions": type("Co", (), {"create": staticmethod(create)})()})()
+    monkeypatch.setattr(openai, "OpenAI", FakeClient)
+
+
+def _reply(text):
+    msg = type("M", (), {"content": text})
+    return type("R", (), {"choices": [type("C", (), {"message": msg})]})
+
+
+def test_O_per_minute_busy_413_waits_and_does_not_shrink_the_budget(client, monkeypatch, techwave):
+    """Live Groq 10 Dec: right after one request, Groq answered 413 'Limit 1000, Requested 2048' to every request.
+    That is the per-minute allowance refilling, not a size limit: wait and retry, never learn a tiny budget."""
+    import httpx
+    import openai
+    sent, waits = [], []
+    _groq_like(monkeypatch, 100_000, [])
+    monkeypatch.setattr(providers, "_sleep", lambda s: waits.append(s))
+
+    def create(**kw):
+        sent.append(kw)
+        if len(sent) == 1:
+            raise openai.APIStatusError(
+                "Error code: 413 - Request too large for model `qwen/qwen3.8-27b` in organization `org_SECRET` service "
+                "tier `on_demand` on tokens per minute (TPM): Limit 1000, Requested 2048, please reduce your message "
+                "size and try again.", response=httpx.Response(413, request=httpx.Request("POST", "http://x")), body=None)
+        return _reply(good_reply("", kw["messages"][1]["content"]))
+    _fake_openai(monkeypatch, create)
+    tw = submit(client, TW, WLP)
+    client.post(f"/api/ideas/{tw}/evaluate", headers=TW_REV, json={"provider": "openai"})
+    ev = client.get(f"/api/ideas/{tw}", headers=TW_REV).json()["evaluation"]
+    assert ev["fallback"] is False and ev["provider"] == "openai", ev["error"]
+    assert waits and ev["generation_settings"]["waits"] and not providers._LEARNED_BUDGET
+
+
+def test_O_reply_missing_fields_is_completed_by_a_short_follow_up(client, monkeypatch, techwave):
+    """Live Groq 10 Dec: valid JSON without 13 required fields. The same model is asked for just those fields."""
+    sent = []
+    _groq_like(monkeypatch, 100_000, [])
+    drop = ["benefits", "risks", "improvements", "problem_validation"]
+
+    def create(**kw):
+        sent.append(kw)
+        user = kw["messages"][1]["content"]
+        if len(sent) == 1:
+            full = json.loads(good_reply("", user))
+            return _reply(json.dumps({k: v for k, v in full.items() if k not in drop}))
+        assert "<partial_answer>" in user and "<idea_documents>" not in user  # short follow-up
+        full = json.loads(good_reply("", sent[0]["messages"][1]["content"]))
+        return _reply(json.dumps({k: full[k] for k in drop if k in full}))
+    _fake_openai(monkeypatch, create)
+    tw = submit(client, TW, WLP)
+    client.post(f"/api/ideas/{tw}/evaluate", headers=TW_REV, json={"provider": "openai"})
+    ev = client.get(f"/api/ideas/{tw}", headers=TW_REV).json()["evaluation"]
+    assert ev["fallback"] is False, ev["error"]
+    assert len(sent) == 2 and set(ev["generation_settings"]["repaired_fields"]) <= set(drop)
+
+
+def test_O_offline_handles_company_priorities_beyond_the_demo_ids(client, techwave):
+    """Live 9 Dec: IDEA-013 failed with KeyError 'priority-08' (a company's 8th priority)."""
+    prof = client.get("/api/company-profile", headers=TW_ADM).json()["active"]
+    pr = prof["strategic_priorities"] + [{"id": "priority-08", "label": "Weekly planning culture",
+                                          "detail": "Help employees plan their week"}]
+    r = client.put("/api/company-profile", headers=TW_ADM, json={**prof, "strategic_priorities": pr})
+    assert r.status_code in (200, 201), r.text
+    tw = submit(client, TW, WLP)
+    ev = client.get(f"/api/ideas/{tw}", headers=TW_REV).json()["evaluation"]
+    assert ev["status"] == "done", ev["error"]

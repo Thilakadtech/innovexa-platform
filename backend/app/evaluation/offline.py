@@ -557,7 +557,10 @@ def evaluate_offline(idea: dict) -> AIReport:
         business_case=business_case,
         category=category,
         summary=f"{department} proposes: {suggested_title}. " + _first_sentence(description),
-        strategic_priorities=[PriorityFit(priority_id=p, rationale=f"Mentions {', '.join(_has(text, PRIORITY_RULES[p][1])[:3]).strip()}.")
+        # Words actually matched for this company's own priority (ids beyond the demo rules, e.g. priority-08,
+        # used to raise KeyError and fail the whole assessment).
+        strategic_priorities=[PriorityFit(priority_id=p, rationale="Mentions " + ", ".join(
+                                  w.strip() for w in (matched.get(p) or [])[:3]) + ".")
                               for p in priorities],
         criteria=crit,
         suggested_departments=suggested_departments,

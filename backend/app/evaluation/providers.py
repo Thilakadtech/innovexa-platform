@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import time
 from dataclasses import dataclass, field
 from typing import Optional
 
@@ -34,10 +35,30 @@ def extract_json(text: str) -> str:
     return t
 
 
+class PartialReply(ValueError):
+    """Valid JSON that lacks required top-level fields (small models on tight plans drop some)."""
+
+    def __init__(self, data: dict, missing: list[str], cause: Exception):
+        super().__init__(f"reply is missing {len(missing)} required fields ({', '.join(missing[:8])}): {cause}")
+        self.data, self.missing = data, missing
+
+
 def parse_output(text: str, schema):
+    from pydantic import ValidationError
     if not text:
         raise ProviderError("Model returned an empty response")
-    return schema.model_validate_json(extract_json(text))
+    raw = extract_json(text)
+    try:
+        return schema.model_validate_json(raw)
+    except ValidationError as exc:
+        try:
+            data = json.loads(raw)
+        except ValueError:
+            raise exc
+        missing = [str(e["loc"][0]) for e in exc.errors() if e["type"] == "missing" and len(e["loc"]) == 1]
+        if isinstance(data, dict) and missing:
+            raise PartialReply(data, missing, exc) from exc
+        raise
 
 
 class ProviderError(RuntimeError):
@@ -49,6 +70,17 @@ class InputTooLarge(ProviderError):
         super().__init__(message)
         self.limit, self.requested = limit, requested
 
+
+class ProviderBusy(ProviderError):
+    """The plan's per-minute allowance is used up for now (not a problem with the request size)."""
+
+    def __init__(self, message: str, wait: float = 30.0):
+        super().__init__(message)
+        self.wait = wait
+
+
+_sleep = time.sleep  # patched in tests
+MAX_WAIT_SECONDS = 65.0  # longest single wait for a per-minute allowance to refill
 
 # Token budgets. Some plans (e.g. Groq's free tier, ~6-8K tokens per minute) reject a request larger than the
 # per-minute limit. A model entry can set max_input_tokens; when a provider reports its limit, the budget is
@@ -73,6 +105,20 @@ def schema_text(schema, detail: str = "full") -> str:
     """The JSON Schema as compact text for prompts: titles dropped; descriptions too when detail="minimal"."""
     keys = {"title"} if detail == "full" else {"title", "description"}
     return json.dumps(_strip(schema.model_json_schema(), keys), separators=(",", ":"), ensure_ascii=False)
+
+
+def _retry_after(exc, msg: str) -> float:
+    """Seconds to wait: the Retry-After header, else 'try again in 12.3s' in the message, else 30."""
+    try:
+        v = exc.response.headers.get("retry-after")
+        if v:
+            return float(v)
+    except Exception:  # noqa: BLE001
+        pass
+    m = re.search(r"try again in (?:(\d+)m)?([\d.]+)s", msg or "")
+    if m:
+        return float(m.group(1) or 0) * 60 + float(m.group(2))
+    return 30.0
 
 
 def _limit_from(msg: str) -> tuple[Optional[int], Optional[int]]:
@@ -138,7 +184,7 @@ class Provider:
 
     def _learn(self, model: str, exc: InputTooLarge, used: int) -> bool:
         """After a too-large rejection: lower the budget. False if it cannot get smaller in a useful way."""
-        if exc.limit and exc.requested:
+        if exc.limit and exc.requested and exc.requested >= used * 0.5:
             # The provider counted `requested` tokens for what we estimated as `used`: calibrate to its tokenizer.
             new = int(used * exc.limit / exc.requested * 0.85)
         else:
@@ -167,15 +213,32 @@ class Provider:
             if trimmed:
                 settings["shortened_sources"] = trimmed
         settings["schema_detail"] = detail
+        if detail == "minimal":  # small plans: shorter answers, and every required key (small models drop some)
+            system += ("\n\nOUTPUT SIZE: this model has a small limit. Be concise: one or two sentences per text "
+                       "field and at most three items per list. Still include EVERY required key of the schema.")
         user = user_prompt(idea)
         settings["estimated_input_tokens"] = tokens(system) + tokens(user) + tokens(schema_text(AssessmentV5, detail)) * copies
         return system, user
+
+    def _call(self, fn, settings: dict):
+        """Run one provider call; when the plan's per-minute allowance is used up, wait for it (twice at most)."""
+        for i in range(3):
+            try:
+                return fn()
+            except ProviderBusy as exc:
+                if i == 2:
+                    raise
+                wait = min(max(exc.wait, 5.0), MAX_WAIT_SECONDS)
+                settings.setdefault("waits", []).append(round(wait, 1))
+                _sleep(wait)
 
     def _evaluate(self, idea: dict, model: str, settings: dict) -> AIReport:
         for _ in range(3):
             system, user = self.build_assessment_prompts({**idea, "_model": model}, self.input_budget(model), settings)
             try:
-                return self._generate(system, user, AssessmentV5, model, settings)
+                return self._call(lambda: self._generate(system, user, AssessmentV5, model, settings), settings)
+            except PartialReply as pr:
+                return self._repair(idea, pr, model, settings)
             except InputTooLarge as exc:
                 settings.setdefault("rejections", []).append(
                     {"limit": exc.limit, "requested": exc.requested, "estimated": settings["estimated_input_tokens"]})
@@ -186,6 +249,34 @@ class Provider:
         raise InputTooLarge(f"{self.label} kept rejecting the request as too large{nums}, even after shortening "
                             "the attached documents. Its limit is too small for a full assessment: choose a model "
                             "with a higher limit or upgrade the plan.")
+
+    def _repair(self, idea: dict, pr: "PartialReply", model: str, settings: dict) -> AIReport:
+        """One short follow-up asking the same model for only the fields it left out, then merge. It carries the
+        idea's fields and the partial answer (not the documents again), so it stays small."""
+        from pydantic import BaseModel, ConfigDict
+
+        class _Any(BaseModel):
+            model_config = ConfigDict(extra="allow")
+
+        fields = {k: v for k, v in idea.items() if not k.startswith("_") and v not in (None, "")}
+        full = AssessmentV5.model_json_schema()
+        wanted = {k: _strip(full.get("properties", {}).get(k, {}), {"title"}) for k in pr.missing}
+        refs = sorted(set(re.findall(r'#/\$defs/(\w+)', json.dumps(wanted))))
+        defs = {k: _strip(full.get("$defs", {}).get(k, {}), {"title", "description"}) for k in refs}
+        system = ("You complete a structured idea assessment that an earlier step started but left incomplete. "
+                  "Return ONLY a JSON object whose keys are exactly the missing keys listed, each matching its "
+                  "schema. Same rules as before: use only the idea's own information and the partial answer, cite "
+                  "only ids already used in the partial answer, never invent figures, be concise.")
+        user = ("<selected_idea>\n" + json.dumps(fields, ensure_ascii=False)[:5000] + "\n</selected_idea>\n"
+                "<partial_answer>\n" + json.dumps(pr.data, ensure_ascii=False)[:8000] + "\n</partial_answer>\n"
+                "Missing keys and their JSON Schemas:\n" + json.dumps(wanted, separators=(",", ":"))
+                + "\nDefinitions ($defs):\n" + json.dumps(defs, separators=(",", ":")))
+        settings["repaired_fields"] = pr.missing
+        sub: dict = {"schema_detail": "minimal", "estimated_input_tokens": tokens(system) + tokens(user)}
+        extra = self._call(lambda: self._generate(system, user, _Any, model, sub), settings)
+        got = extra.model_dump()
+        merged = {**pr.data, **{k: v for k, v in got.items() if k in pr.missing}}
+        return AssessmentV5.model_validate(merged)
 
     def generate(self, system: str, user: str, schema, model: Optional[str] = None):
         """Structured output for any pydantic schema (used for document summaries). Long input text is cut to
@@ -319,7 +410,7 @@ class OpenAICompatibleProvider(Provider):
                     resp = client.chat.completions.create(model=model, messages=messages, **extra, **hints)
                     break
                 except openai.APIStatusError as exc:
-                    self._raise_if_limit(exc, model)
+                    self._raise_if_limit(exc, model, settings)
                     if isinstance(exc, openai.BadRequestError):  # parameter not supported by this server or model
                         last = exc
                         if hints:  # first drop the reasoning hints, then loosen the format
@@ -356,13 +447,24 @@ class OpenAICompatibleProvider(Provider):
                 return {"reasoning_effort": "low"}
         return {}
 
-    def _raise_if_limit(self, exc, model: str) -> None:
+    def _raise_if_limit(self, exc, model: str, settings: Optional[dict] = None) -> None:
         """Turn size and rate-limit rejections into plain messages (never echoing org ids from the provider)."""
         msg = str(getattr(exc, "message", "") or exc)
         low = msg.lower()
         limit, requested = _limit_from(msg)
         too_large = (exc.status_code == 413 or "request too large" in low or "context_length_exceeded" in low
                      or "maximum context length" in low or "reduce the length" in low)
+        est = (settings or {}).get("estimated_input_tokens")
+        wait = _retry_after(exc, msg)
+        per_day = "per day" in low or "(tpd)" in low or "(rpd)" in low
+        if too_large and requested and est and requested < est * 0.5 and not per_day:
+            # Groq answers 413 "Limit 1000, Requested 2048" right after a big request: the counted size has nothing
+            # to do with what we sent, so this is the per-minute allowance refilling, not a size limit.
+            raise ProviderBusy(f"{self.label} ({model}) per-minute token allowance is used up for now.", wait) from exc
+        if exc.status_code == 429 and not per_day:
+            raise ProviderBusy(f"{self.label} ({model}) rate limit reached: your plan allows only a limited number "
+                               "of tokens or requests per minute. Innovexa waited and retried; re-evaluate in a "
+                               "minute, or choose a model with a higher limit.", wait) from exc
         if too_large:
             size = (f" (this request was about {requested:,} tokens; the limit is {limit:,})"
                     if limit and requested else "")
@@ -371,9 +473,8 @@ class OpenAICompatibleProvider(Provider):
                                 "'Max input tokens' for this model, choose a model with a higher limit, or "
                                 "upgrade the plan.", limit, requested) from exc
         if exc.status_code == 429:
-            raise ProviderError(f"{self.label} ({model}) rate limit reached: your plan allows only a limited number "
-                                "of tokens or requests per minute (or per day). Wait a minute and re-evaluate, "
-                                "or choose a model with a higher limit.") from exc
+            raise ProviderError(f"{self.label} ({model}) daily limit reached on your plan. Try again tomorrow, or "
+                                "choose a model with a higher limit.") from exc
 
 
 class OfflineProvider(Provider):
