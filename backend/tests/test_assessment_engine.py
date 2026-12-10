@@ -937,3 +937,21 @@ def test_O_404_for_every_format_gives_a_plain_message(client, monkeypatch, techw
     ev = client.get(f"/api/ideas/{tw}", headers=TW_REV).json()["evaluation"]
     assert ev["fallback"] is True and "was not found (404)" in ev["error"] and "Find models" in ev["error"]
     assert "integrate.api.nvidia.com/v1" in ev["error"] and "org_SECRET" not in ev["error"]
+
+
+def test_O_evidence_confidence_is_computed_from_cited_sources_not_the_model(live):
+    """User decision 10 Dec: low/medium/high comes from the kinds of evidence each rating cites."""
+    c = live.c
+    iid = submit(c, EMP, {"title": "Confidence rule", "department": "Dev",
+                          "description": "Nightly cleanup of stale feature branches older than 90 days.", "expected_impact": "x"})
+
+    def says_high(system, user, n):
+        b = json.loads(good_reply(system, user, n))
+        desc = next(i for i in permitted(user) if i.endswith(".description"))
+        for cr in b["criteria"]:
+            cr["confidence"] = "high"          # the model claims high everywhere...
+            cr["references"] = [desc]          # ...but cites only the employee's own text
+        return json.dumps(b)
+    live.set(says_high)
+    rep = evaluate(c, iid)["evaluation"]["report"]
+    assert {cr["confidence"] for cr in rep["criteria"]} == {"low"}

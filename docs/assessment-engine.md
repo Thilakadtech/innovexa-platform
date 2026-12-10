@@ -22,6 +22,14 @@ direct / indirect / weak), `problem_validation` (evidence labelled employee clai
 company-verified / contradictory, missing evidence, advisory validators, next steps). The problem-validation
 **status is set by the backend from human records only** (default "Not validated by company").
 
+## Evidence confidence (user decision, 10 Dec)
+
+Each criterion's low / medium / high is computed by `validate.set_evidence_confidence` from the sources its
+rating cites, never the model's own opinion: **high** = verified company evidence or a validation record (for
+alignment: a priority the idea directly supports); **medium** = an attached document, company evidence awaiting
+verification or the company profile; **low** = only the employee's description, or nothing cited. Unknown
+ratings are low. It describes the evidence, not the rating.
+
 ## Validation (`validate.py`)
 Rejected (one retry, then labelled offline fallback): missing/duplicate/unknown criteria, ratings outside 1-5,
 malformed JSON, missing sections, any other idea id. Repaired and recorded: unresolvable references, raw ids in

@@ -254,7 +254,39 @@ def validate_report(report: AIReport, ctx: AssessmentContext, live: bool) -> tup
 
     allowed = list(ctx.departments) or DEPARTMENTS
     report.suggested_departments = [d for d in report.suggested_departments if d.department in allowed]
+    set_evidence_confidence(report, ctx)
     return report, issues
+
+
+CONFIDENCE_LEVELS = ("low", "medium", "high")
+
+
+def source_level(src, criterion: str, direct: set) -> int:
+    """Evidence strength of one cited source: 2 high, 1 medium, 0 low."""
+    if src.kind == "validation" or (src.kind == "company_evidence" and src.status == "verified"):
+        return 2  # checked by authorised people / verified company evidence
+    if src.kind == "company_priority" and criterion == "alignment":
+        return 2 if src.id.rsplit(".", 1)[-1] in direct else 1
+    if src.kind in ("idea_document", "company_evidence", "company_context", "company_priority"):
+        return 1  # a document or company context, not yet verified
+    return 0      # the employee's own description
+
+
+def set_evidence_confidence(report: AIReport, ctx: AssessmentContext) -> None:
+    """Each criterion's confidence is computed from the sources its rating cites (never the model's opinion), so
+    the same evidence always gives the same level, for every provider and the offline rubric:
+    high = verified company evidence or a validation record (alignment: a priority the idea directly supports);
+    medium = an attached document, company evidence awaiting verification or the company profile;
+    low = only the employee's own description, or nothing cited. Unknown ratings are low."""
+    by_id = {s.id: s for s in ctx.sources}
+    sa = report.strategic_alignment
+    direct = {p.priority_id for p in (sa.priorities if sa else []) if p.connection == "direct"}
+    for c in report.criteria:
+        if c.rating is None:
+            c.confidence = "low"
+            continue
+        lv = max((source_level(by_id[r], c.key, direct) for r in c.references if r in by_id), default=0)
+        c.confidence = CONFIDENCE_LEVELS[lv]
 
 
 def has_errors(issues: list[dict]) -> bool:
