@@ -13,7 +13,7 @@ import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Separator } from "@/components/ui/separator"
 import { apiFetch } from "@/lib/api"
-import { CATEGORY_LABELS, CONFIDENCE_STYLES, CRITERION_LABELS, CRITERION_WEIGHTS, IDEA_TYPE_LABELS, PRIORITY_LABELS, fmtDate, ideaTypeStyle, providerLabel, ratingTone, registerProviderLabels, scoreTone } from "@/lib/format"
+import { CATEGORY_LABELS, CONFIDENCE_HELP, CONFIDENCE_STYLES, CRITERION_LABELS, CRITERION_WEIGHTS, IDEA_TYPE_LABELS, PRIORITY_LABELS, fmtDate, ideaTypeStyle, providerLabel, ratingTone, registerProviderLabels, scoreTone } from "@/lib/format"
 import type { Evidence, Evaluation, Meta, ValidationRecord } from "@/lib/types"
 import { AlignmentSection, CoachComparison, CompareRuns, ProblemSection, QualityChecks, UnderstandingSection } from "./assessment-sections"
 import { cn } from "@/lib/utils"
@@ -150,13 +150,17 @@ export function AIReportCard({ evaluation, evaluations, ideaId, canRerun, canAcc
                         ))}
                       </div>
                       <span className="w-16 text-sm font-semibold tabular-nums">{c.rating == null ? "Unknown" : `${c.rating} / 5`}</span>
-                      <Badge variant="outline" className={cn("h-5 px-1.5 text-[10px]", CONFIDENCE_STYLES[c.confidence])}>{c.confidence}</Badge>
+                      <Badge variant="outline" className="text-muted-foreground h-5 cursor-help border-dashed px-1.5 text-[10px] font-normal"
+                        title={CONFIDENCE_HELP[c.confidence]} aria-label={`Evidence confidence ${c.confidence}: ${CONFIDENCE_HELP[c.confidence]}`}>
+                        Evidence: {c.confidence}
+                      </Badge>
                     </div>
                     <Justification c={c} evidence={evid} anchors={rubric[c.key]?.anchors} refLabel={(r) => refTitle(r, labels)} />
                   </div>
                 </div>
               ))}
-              <p className="text-muted-foreground text-[11px]">Weighted score out of 100, shown only when every criterion is rated. Unknown means missing evidence, not a low rating.</p>
+              <p className="text-muted-foreground text-[11px]">Weighted score out of 100, shown only when every criterion is rated. Unknown means missing evidence, not a low rating.
+                {" "}The bars are the rating (how favourable). &quot;Evidence: low / medium / high&quot; is separate: how well the rating is backed by evidence. A 3/5 can have low evidence (based only on the employee&apos;s description) and a 4/5 can have high evidence (directly supported by the company profile).</p>
             </div>
 
             {rep.business_case && (

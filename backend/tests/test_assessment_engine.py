@@ -359,6 +359,21 @@ def test_F_raw_source_ids_in_prose_are_replaced_by_plain_words(live):
     assert iid not in why and "the idea's title" in why
 
 
+def test_F_bare_priority_ids_in_prose_are_removed(live):
+    """Live 10 Dec: 'Strong fit with AI adoption (priority-01) and operational efficiency (priority-04)'."""
+    c = live.c
+    iid = submit(c, EMP, {"title": "Bare ids", "department": "Dev",
+                          "description": "Nightly cleanup of stale feature branches older than 90 days.", "expected_impact": "x"})
+
+    def raw(system, user, n):
+        b = json.loads(good_reply(system, user, n))
+        b["criteria"][1]["rationale"] = "Strong fit with AI adoption (priority-01) and efficiency (priority-04); see priority-02."
+        return json.dumps(b)
+    live.set(raw)
+    why = evaluate(c, iid)["evaluation"]["report"]["criteria"][1]["rationale"]
+    assert "priority-0" not in why and why.startswith("Strong fit with AI adoption and efficiency;")
+
+
 # ------------------------------------------------------------------ G. problem validation
 
 def test_G_missing_evidence_means_not_validated_and_only_people_change_it(live, techwave):

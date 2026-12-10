@@ -130,6 +130,13 @@ export function ratingTone(r: number | null) {
   return "bg-rose-500"
 }
 
+/** What "confidence" on a criterion means. It is about evidence, not about how good the idea is. */
+export const CONFIDENCE_HELP: Record<Confidence, string> = {
+  low: "Low evidence: the rating rests mainly on the employee's own description or on assumptions.",
+  medium: "Medium evidence: partly supported by documents or company context; key facts are still missing.",
+  high: "High evidence: directly supported by the company profile, verified company evidence or validation records.",
+}
+
 export const CONFIDENCE_STYLES: Record<Confidence, string> = {
   high: "border-emerald-200 text-emerald-700",
   medium: "border-amber-200 text-amber-800",

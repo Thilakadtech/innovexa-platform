@@ -152,6 +152,15 @@ def validate_report(report: AIReport, ctx: AssessmentContext, live: bool) -> tup
 
     own = re.compile(rf"\b{re.escape(ctx.idea_id)}\.([A-Za-z][\w-]*)")
     prof = re.compile(r"\bPROFILE-v\d+\.([A-Za-z][\w-]*)")
+    # Bare priority ids, e.g. "AI adoption (priority-01)": drop the bracketed id (the label is already there),
+    # otherwise use the priority's label.
+    bare_paren = re.compile(r"\s*\((?:priority-\d+(?:,\s*)?)+\)")
+    bare = re.compile(r"\bpriority-\d+\b")
+    pri_ids = {i.rsplit(".", 1)[-1]: i for i in ids if ".priority-" in i}
+
+    def pri_label(m):
+        sid = pri_ids.get(m.group(0))
+        return friendly(ctx, sid) if sid else "a company priority"
 
     def plain(path, s):
         if path.endswith("references") or ".references" in path:
@@ -160,7 +169,8 @@ def validate_report(report: AIReport, ctx: AssessmentContext, live: bool) -> tup
             s = pattern.sub(lambda m: friendly(ctx, m.group(0)), s)
         s = own.sub(lambda m: "an attached document" if m.group(1).startswith("att-")
                     else f"the idea's {m.group(1).replace('_', ' ')} (not provided)", s)
-        return prof.sub(lambda m: "the company profile", s)
+        s = prof.sub(lambda m: "the company profile", s)
+        return bare.sub(pri_label, bare_paren.sub("", s))
     for c in report.criteria:
         c.rationale = plain("", c.rationale)
         c.missing_evidence = [plain("", x) for x in c.missing_evidence]
