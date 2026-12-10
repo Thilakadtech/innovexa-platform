@@ -238,3 +238,22 @@ def test_roles_and_views():
     v = dimensions.views("T", "We waste hours re-running checks. Script them.", "Faster",
                          {"solution": "Run checks in CI"})
     assert v["problem"].startswith("We waste") and "Run checks in CI" in v["solution"]
+
+
+# ------------------------------------------------------------------ status
+
+def test_status_offline(client):
+    r = client.get("/api/overlap/status").json()
+    assert r["embedding_provider"] == "local" and r["ok"] is True and "offline" in r["model"]
+
+
+def test_status_gemini_ok_and_failure(client, gemini, monkeypatch):
+    r = client.get("/api/overlap/status").json()
+    assert r["embedding_provider"] == "gemini" and r["ok"] is True and r["dimensions"] == 64
+    assert not any("Weekly" in t for t in gemini.sent)  # only the fixed test sentence is sent
+
+    def boom(_texts):
+        raise service.ProviderError("Gemini embeddings failed: 400 API key not valid")
+    monkeypatch.setattr(gemini, "embed_many", boom)
+    r = client.get("/api/overlap/status").json()
+    assert r["ok"] is False and "API key not valid" in r["error"]

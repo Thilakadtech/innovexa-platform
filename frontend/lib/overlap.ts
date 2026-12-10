@@ -30,6 +30,10 @@ export interface MergeDraft {
   title: string; department: string; description: string; expected_impact: string;
   kept_from: { idea_id: string; contribution: string }[]; impact_note: string;
 }
+export interface EngineStatus {
+  embedding_provider: "gemini" | "openai" | "local" | string; model: string | null; ok: boolean; error: string | null;
+  dimensions?: number;
+}
 export interface IdeaFields { title: string; department: string; description: string; expected_impact: string }
 export interface LinkItem {
   link_id: number; idea_id: string; similarity: number | null; note: string | null;
@@ -56,6 +60,7 @@ export const overlapApi = {
   check: (f: IdeaFields & { exclude_id?: string; details?: Record<string, string | null | undefined> }) => post<{ matches: Match[] }>("/check", f),
   similar: (id: string) => call<{ matches: Match[] }>(`/ideas/${id}/similar`),
   clusters: () => call<ClustersResponse>("/clusters"),
+  status: () => call<EngineStatus>("/status"),
   explain: (ids: string[]) => post<Explanation>("/explain", { idea_ids: ids }),
   mergePreview: (ids: string[]) => post<MergeDraft>("/merge/preview", { idea_ids: ids }),
   merge: (ids: string[], f: IdeaFields, merged_by?: string) =>

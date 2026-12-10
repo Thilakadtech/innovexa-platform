@@ -101,6 +101,27 @@ def config(session: Session = Depends(get_session), viewer: Viewer = Depends(get
             "thresholds": s.thresholds().__dict__}
 
 
+@router.get("/status")
+def status(session: Session = Depends(get_session), viewer: Viewer = Depends(get_viewer)):
+    """Which engine compares ideas, and a live one-line test of it: lets anyone confirm the server's
+    Gemini (or OpenAI) key really works. Sends only a fixed test sentence, never idea text."""
+    s = service.settings_for(session)
+    provider = s.resolved_embed_provider()
+    out = {"embedding_provider": provider, "model": None, "ok": True, "error": None,
+           "thresholds": s.thresholds().__dict__}
+    if provider == "local":
+        out["model"] = "offline word matching (no embedding key configured)"
+        return out
+    try:
+        embedder = service.get_embedder(s)
+        out["model"] = embedder.model
+        vec = embedder.embed_many(["Innovexa embedding connectivity check."])
+        out["dimensions"] = len(vec[0]) if vec else 0
+    except Exception as e:  # report, don't raise: this endpoint exists to show the failure
+        out.update(ok=False, error=str(e)[:300])
+    return out
+
+
 @router.post("/check")
 def check(body: IdeaFields, session: Session = Depends(get_session), viewer: Viewer = Depends(get_viewer)):
     """Pre-submission check: up to three permitted similar ideas for a draft that is not saved yet."""
