@@ -1,6 +1,6 @@
 """Browser end-to-end test (Playwright for Python) of the whole company journey, with fictional data:
 platform admin creates a company -> its admin accepts the invite -> departments, profile and policy ->
-invites a reviewer, an approver and an employee -> launch -> employee submits an idea -> reviewer sees it
+invites a reviewer, an approver and an employee -> launch -> employee files a problem and submits an idea for it -> reviewer sees it
 -> the demo company never sees it. Also checks the phone layout.
 
 Needs a database with DEMO_MODE=true (for the platform demo identity), backend on 8000, frontend on 3000:
@@ -152,7 +152,15 @@ with sync_playwright() as p:
 
     def employee_submits():
         emp = accept(state["emma"])
-        emp.goto(B + "/submit")
+        # problem-first: an idea must solve a filed problem statement
+        emp.goto(B + "/problems/new")
+        emp.locator("#title").fill("Campaigns overspend client budgets")
+        emp.locator("#statement").fill("Campaigns keep running after a client's budget is nearly spent, so we overspend.")
+        emp.locator("#evidence").fill("Last quarter three campaigns overspent by 12% (fictional finance report).")
+        emp.get_by_role("button", name="File problem", exact=True).click()
+        emp.wait_for_url(re.compile(r"/problems/PRB-\d+"), timeout=15000)
+        prb = emp.url.split("/problems/")[1].split("?")[0]
+        emp.goto(B + f"/submit?problem={prb}")
         emp.get_by_role("radio", name=re.compile("A proposed solution")).click()  # what are you bringing (maturity stage)
         emp.get_by_label(re.compile("Describe your idea")).fill(
             "Auto-pause ad campaigns when a client's budget is nearly spent, so we stop overspending.")

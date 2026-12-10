@@ -70,7 +70,8 @@ def value_view(session: Session, idea: Idea, ev: Optional[Evaluation]) -> dict:
         "scale": va.get("scale"),
         "realisation": realisation,
         "realisation_label": label,
-        "evidence_needed": va.get("evidence_needed") or [],
+        # The submission-time checklist of missing proof is moot once a person verified a result.
+        "evidence_needed": [] if verified else (va.get("evidence_needed") or []),
         "confidence": va.get("confidence"),
         "assessed": bool(va),
         "evaluation_id": ev.id if ev else None,
