@@ -301,8 +301,9 @@ class Attachment(SQLModel, table=True):
     stored here so the AI can summarise it. Idea attachments follow the idea's visibility."""
     tenant_id: Optional[str] = Field(default=None, index=True, nullable=False)  # owning tenant (company)
     id: str = Field(primary_key=True)  # att-<random>
-    purpose: str = Field(default="idea", index=True)  # idea | company
+    purpose: str = Field(default="idea", index=True)  # idea | company | problem
     idea_id: Optional[str] = Field(default=None, index=True)  # set when the idea is submitted
+    problem_id: Optional[str] = Field(default=None, index=True)  # set when the problem statement is filed
     filename: str
     content_type: str = ""
     size: int = 0
@@ -328,7 +329,10 @@ class ProblemValidation(SQLModel, table=True):
     The latest record sets the idea's problem-validation status; it is not an approval or rejection."""
     tenant_id: Optional[str] = Field(default=None, index=True, nullable=False)  # owning tenant (company)
     id: Optional[int] = Field(default=None, primary_key=True)
-    idea_id: str = Field(index=True)
+    idea_id: Optional[str] = Field(default=None, index=True)  # set for a check of one idea's own problem
+    # Set instead of idea_id for a check of a filed Problem Statement (migration 0013). Ideas linked to the
+    # problem inherit it as validation evidence.
+    problem_id: Optional[str] = Field(default=None, index=True)
     revision: int
     status: str  # not_validated | partially_validated | validated | disputed | not_required
     source: str = "other"  # hr | department_head | finance | security | engineering | customer | process_owner | pilot | measurement | other
@@ -439,4 +443,37 @@ class RewardAllocation(SQLModel, table=True):
     status: str = "allocated"  # allocated | excluded
     excluded_reason: Optional[str] = None
     period: Optional[str] = None  # YYYY-MM the monthly limit is counted in
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class ProblemStatement(SQLModel, table=True):
+    """A problem filed before any solution (problem-first flow, migration 0013). Filing needs evidence that the
+    problem is real. Ideas link to one or more problems through IdeaProblem. Validation is recorded by authorised
+    people in ProblemValidation (problem_id), never by the filer or the AI. The AI check is advisory only."""
+    tenant_id: Optional[str] = Field(default=None, index=True, nullable=False)  # owning tenant (company)
+    id: str = Field(primary_key=True)  # PRB-001 (unique across tenants, like idea ids)
+    title: str
+    department: str = Field(index=True)
+    statement: str = Field(sa_column=Column(Text, nullable=False))  # what hurts
+    affected: str = Field(default="", sa_column=Column(Text, nullable=False))  # who feels it
+    frequency: str = ""  # how often it happens, in the filer's words
+    impact: str = Field(default="", sa_column=Column(Text, nullable=False))  # cost of the problem today
+    evidence: str = Field(sa_column=Column(Text, nullable=False))  # evidence the filer supplied (required)
+    status: str = Field(default="open", index=True)  # open | solved | closed
+    submitter: str
+    submitter_id: Optional[str] = Field(default=None, index=True)
+    supporters: Optional[list] = Field(default=None, sa_column=Column(JSON))  # user ids who said "me too"
+    ai_check: Optional[dict] = Field(default=None, sa_column=Column(JSON))  # advisory AI check of the problem
+    created_at: datetime = Field(default_factory=utcnow)
+    updated_at: datetime = Field(default_factory=utcnow)
+
+
+class IdeaProblem(SQLModel, table=True):
+    """Link between an idea and a problem it addresses. One idea can address several problems."""
+    tenant_id: Optional[str] = Field(default=None, index=True, nullable=False)  # owning tenant (company)
+    id: Optional[int] = Field(default=None, primary_key=True)
+    idea_id: str = Field(index=True)
+    problem_id: str = Field(index=True)
+    linked_by: str = ""
+    linked_by_id: Optional[str] = None
     created_at: datetime = Field(default_factory=utcnow)

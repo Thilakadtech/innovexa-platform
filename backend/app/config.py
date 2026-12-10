@@ -80,6 +80,15 @@ INNOVATION_TEXT_FIELDS = (
 INNOVATION_META_FIELDS = ("maturity_stage", "pathway", "categories")
 
 
+def problem_first_required() -> bool:
+    """Problem-first flow: every new idea must be linked to at least one filed Problem Statement. On by default;
+    PROBLEM_FIRST=false turns the rule off (the older test suites submit ideas directly)."""
+    return os.getenv("PROBLEM_FIRST", "true").lower() != "false"
+
+
+PROBLEM_VISIBILITY = ("company", "department")  # admin setting: who sees filed problems
+
+
 def pathway_for(stage: int) -> str:
     return "fast_track" if stage >= FAST_TRACK_FROM_STAGE else "new_idea"
 
@@ -89,7 +98,8 @@ USER_DEPARTMENTS = DEPARTMENTS + ["Leadership", "IT Admin"]
 
 # PRD v2.0 section 5, "POC rubric v1": six criteria rated 1-5 (5 = most favourable) or Unknown.
 RUBRIC_VERSION = "rubric-v1"
-PROMPT_VERSION = "prompt-v7"  # v6: maturity-stage + programme criteria guidance; v7: value_assessment (value to the company)
+PROMPT_VERSION = "prompt-v8"  # v6: maturity-stage + programme criteria guidance; v7: value_assessment (value to the company);
+#                               v8: linked problem statements and their evidence
 CRITERIA = [
     {"key": "impact", "label": "Impact", "weight": 25,
      "description": "How much the idea would benefit the company, employees or customers, and at what scale: team, department, company-wide, or customers and revenue. A potential benefit, not an achieved one.",

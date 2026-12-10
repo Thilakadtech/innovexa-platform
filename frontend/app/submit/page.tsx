@@ -2,9 +2,10 @@
 
 import { useRouter, useSearchParams } from "next/navigation"
 import { Suspense, useEffect, useRef, useState } from "react"
-import { ArrowLeft, Check, FlaskConical, Lightbulb, Loader2, MessageSquareText, PenTool, Rocket, Save, Search, Send, Sparkles, TestTubes, Trophy, Undo2, UserCheck, X } from "lucide-react"
+import { ArrowLeft, Check, Target, FlaskConical, Lightbulb, Loader2, MessageSquareText, PenTool, Rocket, Save, Search, Send, Sparkles, TestTubes, Trophy, Undo2, UserCheck, X } from "lucide-react"
 
 import { FileDrop } from "@/components/file-drop"
+import { ProblemPicker } from "@/components/problem/problem-picker"
 import { EMPTY_IDEA, IdeaForm, ideaPayload, ideaValid, type IdeaFields } from "@/components/idea/idea-form"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -45,10 +46,11 @@ function merge(v: IdeaFields, d: Draft): IdeaFields {
 }
 
 /** What makes the AI assessment confident: a live checklist, never a gate (only the description is required). */
-function readiness(v: IdeaFields, programme: Programme | null) {
+function readiness(v: IdeaFields, programme: Programme | null, problems: string[], problemFirst: boolean) {
   const d = v.details
   const fast = isFastTrack(v.maturity_stage)
   return [
+    { label: "Pick the problem it solves", done: problems.length > 0, required: problemFirst },
     { label: "Describe it", done: v.description.trim().length >= 10, required: true },
     { label: "Say what it changes (impact)", done: v.expected_impact.trim().length >= 5 },
     programme ? { label: "Pick a category", done: v.categories.length > 0 } : { label: "Pick a type", done: !!v.idea_type },
@@ -84,6 +86,11 @@ function Submit() {
     }).catch(() => {})
   }, [])
   const [files, setFiles] = useState<Attachment[]>([])
+  const [problemIds, setProblemIds] = useState<string[]>(() => (params.get("problem") ? [params.get("problem") as string] : []))
+  const [problemFirst, setProblemFirst] = useState(true)
+  useEffect(() => {
+    apiFetch<{ problem_first: boolean }>("/api/problems/settings").then((r) => setProblemFirst(r.problem_first)).catch(() => {})
+  }, [])
   const [busy, setBusy] = useState(false)
   const [drafting, setDrafting] = useState(false)
   const [filled, setFilled] = useState<{ by: string; ai: boolean; note: string | null; before: IdeaFields } | null>(null)
@@ -137,7 +144,7 @@ function Submit() {
     setError("")
     try {
       const d = await apiFetch<IdeaDetail>("/api/ideas", {
-        method: "POST", body: JSON.stringify({ ...ideaPayload(value), attachment_ids: files.map((f) => f.id) }),
+        method: "POST", body: JSON.stringify({ ...ideaPayload(value), attachment_ids: files.map((f) => f.id), problem_ids: problemIds }),
       })
       localStorage.removeItem(storeKey())
       router.push(`/ideas/${d.idea.id}?new=1`)
@@ -148,7 +155,7 @@ function Submit() {
   }
 
   const clear = () => { localStorage.removeItem(storeKey()); setValue(EMPTY_IDEA); setFilled(null); setSavedAt(null); setFormKey((k) => k + 1) }
-  const checks = readiness(value, programme)
+  const checks = readiness(value, programme, problemIds, problemFirst)
   const score = checks.filter((c) => c.done).length
 
   return (
@@ -158,7 +165,7 @@ function Submit() {
           <ArrowLeft className="size-4" /> Back
         </button>
       </nav>
-      <PageHeader title="Share an idea" sub={programme ? `${programme.name}: bring a problem, an idea or something you have already built. AI suggests a first score; the panel decides.` : "Bring a problem, an idea or something you have already built. AI adds structure and a first score; people make the decision."}
+      <PageHeader title="Share an idea" sub={programme ? `${programme.name}: pick the problem, then bring an idea or something you have already built. AI suggests a first score; the panel decides.` : "Pick the problem it solves, then bring an idea or something you have already built. AI scores it against the problem and its evidence; people make the decision."}
         actions={<Button variant="outline" onClick={cancel}><X /> Cancel</Button>} />
       {restored && value.description && (
         <div role="status" className="bg-secondary text-secondary-foreground mb-4 flex flex-wrap items-center gap-2 rounded-xl px-4 py-2.5 text-sm">
@@ -169,6 +176,13 @@ function Submit() {
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
         <Card>
           <CardContent className="space-y-6">
+            <section aria-labelledby="problem-h" className="space-y-3">
+              <div>
+                <h2 id="problem-h" className="flex items-center gap-2 text-base font-semibold"><Target className="text-brand size-4" /> Which problem does it solve?{problemFirst && <span className="text-destructive">*</span>}</h2>
+                <p className="text-muted-foreground text-xs">Every idea starts from a problem statement. Pick one or more, or file a new one with its evidence. The AI judges your idea against them.</p>
+              </div>
+              <ProblemPicker value={problemIds} onChange={setProblemIds} />
+            </section>
             <section aria-labelledby="bring-h" className="space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <h2 id="bring-h" className="text-base font-semibold">What are you bringing to Innovexa? <span className="text-destructive">*</span></h2>
@@ -246,7 +260,7 @@ function Submit() {
                 ))}
               </ul>
               {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
-              <Button size="lg" className="w-full" onClick={submit} disabled={!ideaValid(value, programme) || busy || drafting || !value.maturity_stage}>
+              <Button size="lg" className="w-full" onClick={submit} disabled={!ideaValid(value, programme) || busy || drafting || !value.maturity_stage || (problemFirst && !problemIds.length)}>
                 {busy ? <Loader2 className="animate-spin" /> : <Send />} {busy ? "Submitting…" : isFastTrack(value.maturity_stage) ? "Submit innovation" : "Submit idea"}
               </Button>
               <Button variant="ghost" className="w-full" onClick={cancel} disabled={busy}>Cancel</Button>

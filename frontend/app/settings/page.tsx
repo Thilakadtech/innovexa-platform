@@ -6,6 +6,7 @@ import { CompanyProfileCard } from "@/components/admin/company-profile"
 import { PeopleCard } from "@/components/admin/people"
 import { SetupCard } from "@/components/admin/setup"
 import { DepartmentsCard } from "@/components/admin/departments"
+import { ProblemVisibilityCard } from "@/components/admin/problem-visibility"
 import { AiSettings } from "@/components/admin/ai-settings"
 import { ScoringCard } from "@/components/admin/scoring"
 import { ProgrammeSettings } from "@/components/admin/programme"
@@ -34,7 +35,7 @@ interface PolicyView {
 const SECTIONS: Record<string, { title: string; sub: string; body: () => React.ReactNode }> = {
   setup: { title: "Set up your workspace", sub: "A few steps, one at a time. You can come back to any step before you launch.", body: () => <SetupCard policy={<PolicySettings />} /> },
   people: { title: "People & roles", sub: "Invite people and choose what each person can do.", body: () => <PeopleCard /> },
-  company: { title: "Company profile", sub: "What the AI knows about you, and how ideas are scored.", body: () => <div className="space-y-6"><CompanyProfileCard editable /><ScoringCard /><DepartmentsCard /></div> },
+  company: { title: "Company profile", sub: "What the AI knows about you, and how ideas are scored.", body: () => <div className="space-y-6"><CompanyProfileCard editable /><ScoringCard /><DepartmentsCard /><ProblemVisibilityCard /></div> },
   policy: { title: "Approval policy", sub: "Who decides which ideas. Every change is a new version.", body: () => <PolicySettings /> },
   programme: { title: "Innovation programme", sub: "Categories, scoring rubric, fair-play rules, rewards, panel and decision SLA. Every save is a new version.", body: () => <ProgrammeSettings /> },
   ai: { title: "AI model", sub: "Connect your own model. Keys are encrypted and stay on the server.", body: () => <AiSettings /> },

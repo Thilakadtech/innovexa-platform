@@ -3,11 +3,11 @@
 keep showing what they were judged on, even after the idea or the company profile changed."""
 from __future__ import annotations
 
-from sqlmodel import Session
+from sqlmodel import Session, select
 
 from ..company import IDEA_FIELD_LABELS, _clip, resolve_references
-from ..models import Attachment, Evaluation, Idea, ProblemValidation
-from .context import EVIDENCE_PREFIX, VALIDATION_PREFIX, is_profile_ref, revision_snapshot
+from ..models import Attachment, Evaluation, Idea, IdeaProblem, ProblemStatement, ProblemValidation
+from .context import EVIDENCE_PREFIX, PROBLEM_PREFIX, VALIDATION_PREFIX, is_profile_ref, revision_snapshot
 
 STATUS_LABEL = {"verified": "verified", "unverified": "not verified", "disputed": "disputed"}
 
@@ -31,6 +31,7 @@ def resolve_for_evaluation(session: Session, ev: Evaluation) -> dict[str, dict]:
         live = session.get(Idea, ev.idea_id)
         fields = {"title": live.title, "description": live.description, "expected_impact": live.expected_impact,
                   **(live.details or {})} if live else {}
+    linked = set(session.exec(select(IdeaProblem.problem_id).where(IdeaProblem.idea_id == ev.idea_id)).all())
     for ref in refs:
         head, _, part = ref.partition(".")
         if head == ev.idea_id and part.startswith("att-"):
@@ -49,7 +50,25 @@ def resolve_for_evaluation(session: Session, ev: Evaluation) -> dict[str, dict]:
                             "status": STATUS_LABEL.get(a.validation_status or "unverified", a.validation_status)}
         elif head == VALIDATION_PREFIX and part.isdigit():
             v = session.get(ProblemValidation, int(part))
-            if v and v.idea_id == ev.idea_id:
-                out[ref] = {"kind": "validation", "label": f"Validation by {v.actor_name} ({v.source.replace('_', ' ')})",
+            if v and (v.idea_id == ev.idea_id or (v.problem_id and v.problem_id in linked)):
+                what = f"Validation of problem {v.problem_id}" if v.problem_id else "Validation"
+                out[ref] = {"kind": "validation", "label": f"{what} by {v.actor_name} ({v.source.replace('_', ' ')})",
                             "quote": _clip(v.note), "status": v.status.replace("_", " ")}
+        elif head == PROBLEM_PREFIX:
+            pid, _, rest = part.partition(".")
+            p = session.get(ProblemStatement, pid) if pid in linked else None
+            if not p:
+                continue
+            if not rest:
+                out[ref] = {"kind": "problem", "label": f"Problem statement {p.id}: {p.title}", "quote": _clip(p.statement),
+                            "status": "filed problem", "problem_id": p.id}
+            elif rest == "evidence":
+                out[ref] = {"kind": "problem_evidence", "label": f"Evidence filed with problem {p.id}",
+                            "quote": _clip(p.evidence), "status": "supplied by the filer", "problem_id": p.id}
+            elif rest.startswith("att-"):
+                a = session.get(Attachment, rest)
+                if a and a.problem_id == p.id:
+                    out[ref] = {"kind": "document", "label": f"Evidence file for problem {p.id}: {a.filename}",
+                                "quote": _clip(a.text or "", 200), "status": "supplied by the filer",
+                                "attachment_id": a.id, "problem_id": p.id}
     return out

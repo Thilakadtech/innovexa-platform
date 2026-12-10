@@ -72,6 +72,10 @@ def friendly(ctx: AssessmentContext, source_id: str) -> str:
         return "the company profile"
     if s.kind == "company_priority":
         return f"the \"{s.label.split(': ', 1)[-1]}\" priority"
+    if s.kind == "problem_statement":
+        return f"the linked problem statement \"{s.label.split(': ', 1)[-1]}\""
+    if s.kind == "problem_evidence":
+        return "the evidence filed with the linked problem"
     return s.label
 
 
@@ -267,6 +271,9 @@ def source_level(src, criterion: str, direct: set) -> int:
         return 2  # checked by authorised people / verified company evidence
     if src.kind == "company_priority" and criterion == "alignment":
         return 2 if src.id.rsplit(".", 1)[-1] in direct else 1
+    if src.kind in ("problem_statement", "problem_evidence"):
+        # A linked problem's evidence raises confidence only once an authorised person validated the problem.
+        return 1 if src.status in ("validated", "partially_validated") or "validated by an authorised" in src.status else 0
     if src.kind in ("idea_document", "company_evidence", "company_context", "company_priority"):
         return 1  # a document or company context, not yet verified
     return 0      # the employee's own description

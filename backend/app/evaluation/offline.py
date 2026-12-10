@@ -597,7 +597,14 @@ def evaluate_offline(idea: dict) -> AIReport:
 def _v4_sections(idea, profile, text, description, docs, priorities, matched, by_id, permitted, iid, department):
     """Idea understanding, alignment class and problem-validation view (rules-v4). Conservative by design."""
     has_docs = bool(docs)
-    problem_stmt = idea.get("problem") or (_first_sentence(description) if description else "Not stated")
+    probs = [p for p in idea.get("_problems") or [] if p.get("kind") == "problem_statement"]
+    pev = [p for p in idea.get("_problems") or [] if p.get("kind") == "problem_evidence"]
+
+    def _line(src: dict, key: str) -> str:
+        m = re.search(rf"^{key}: (.+)$", src.get("text") or "", re.M)
+        return m.group(1).strip() if m else ""
+    linked_stmt = "; ".join(x for x in (_line(p, "What hurts") for p in probs) if x)
+    problem_stmt = linked_stmt or idea.get("problem") or (_first_sentence(description) if description else "Not stated")
     understanding = IdeaUnderstanding(
         summary=(description.strip()[:600] or idea.get("title") or "")
                 + (f" Supported by {len(docs)} attached document(s)." if has_docs else ""),
@@ -631,6 +638,16 @@ def _v4_sections(idea, profile, text, description, docs, priorities, matched, by
         if idea.get(f) and (not permitted or r in permitted):
             evidence.append(Claim(statement=f"The employee states: {_first_sentence(str(idea[f]))[:240]}",
                                   kind="employee_claim", references=[r]))
+    for p in probs:
+        ok = p.get("status") in ("validated", "partially_validated")
+        evidence.append(Claim(statement=f"{p.get('label')}: {(_line(p, 'What hurts') or '')[:220]}"
+                                        + (" An authorised person has validated this problem." if ok else
+                                           " Filed with evidence; not yet validated by an authorised person."),
+                              kind="supporting_evidence" if ok else "employee_claim", references=[p["id"]]))
+    for e in pev:
+        ok = "validated by an authorised" in (e.get("status") or "")
+        evidence.append(Claim(statement=f"{e.get('label')}: {(e.get('text') or '')[:200]}",
+                              kind="supporting_evidence" if ok else "employee_claim", references=[e["id"]]))
     for d in docs:
         evidence.append(Claim(statement=f"{d.get('label', 'An attached document')} describes the proposal; it shows the "
                                         "approach was designed, not that the problem currently exists in the company.",
@@ -658,9 +675,13 @@ def _v4_sections(idea, profile, text, description, docs, priorities, matched, by
              "Check whether an existing tool or initiative already covers it",
              "If demand is confirmed, run a small voluntary pilot and measure the benefit"]
     problem = ProblemValidationView(
-        problem=problem_stmt, who_experiences=idea.get("affected_people") or "Not stated; the description implies the submitter and similar colleagues",
+        problem=problem_stmt,
+        who_experiences=("; ".join(x for x in (_line(p, "Who is affected") for p in probs) if x)
+                         or idea.get("affected_people") or "Not stated; the description implies the submitter and similar colleagues"),
         company_relevance=(alignment.explanation if priorities else "Relevance to the company's priorities is not shown by the text."),
-        evidence=evidence, frequency="Not established", current_impact="Not established",
+        evidence=evidence,
+        frequency=(f"As stated in the problem statement: {freq}" + ("" if validated else " (not yet validated)")) if (freq := "; ".join(x for x in (_line(p, "How often") for p in probs) if x)) else "Not established",
+        current_impact=(f"As stated in the problem statement: {imp}" + ("" if validated else " (not yet validated)")) if (imp := "; ".join(x for x in (_line(p, "Impact today") for p in probs) if x)) else "Not established",
         missing_evidence=missing, suggested_validators=validators, next_steps=steps,
         conclusion=("Authorised reviewers have recorded validation evidence; see the validation records."
                     if validated else PLAUSIBLE_NOT_ESTABLISHED))
@@ -760,7 +781,10 @@ def _value(idea, field_text, ref, permitted, idea_type, growth, quantified, mult
     employee claim or a labelled estimate; nothing is verified, nothing is converted into money."""
     stage = idea.get("maturity_stage") if isinstance(idea.get("maturity_stage"), int) else None
     measured = bool(idea.get("measured_results") or idea.get("test_results") or idea.get("results"))
+    probs = [p for p in idea.get("_problems") or [] if p.get("kind") == "problem_statement"]
+    prob_text = " ".join(str(p.get("text") or "") for p in probs).lower()
     types = [t for t, words in VALUE_RULES if _has(field_text, words)]
+    types += [t for t, words in VALUE_RULES if t not in types and prob_text and _has(prob_text, words)]
     if growth and idea_type in ("new_product", "new_revenue") and "new_revenue" not in types:
         types.append("new_revenue")
     if growth and idea_type in ("client_improvement", "product_improvement") and "customer_value" not in types:
@@ -775,6 +799,19 @@ def _value(idea, field_text, ref, permitted, idea_type, growth, quantified, mult
         items.append(ValueItem(type=t, description=desc[:300], basis=basis, references=refs,
                                who_benefits=department if t in ("time_saved", "quality", "employee_experience") else
                                ("customers" if t in ("customer_value", "new_revenue") else "the company")))
+    for p in probs[:2]:  # the value of solving each linked problem, as its filer stated it
+        m = re.search(r"^Impact today: (.+)$", p.get("text") or "", re.M)
+        who = re.search(r"^Who is affected: (.+)$", p.get("text") or "", re.M)
+        ok = p.get("status") in ("validated", "partially_validated")
+        if m:
+            items.insert(0, ValueItem(
+                type=types[0] if types else "other",
+                description=(f"Solves \"{p.get('label', '').split(': ', 1)[-1]}\", which today costs: {m.group(1)}"
+                             + (" (problem validated by the company)" if ok else " (filer's claim, not yet validated)"))[:300],
+                basis="employee_claim", who_benefits=(who.group(1) if who else department)[:120],
+                references=[r for r in [p["id"]] if not permitted or r in permitted]))
+    if probs and vague:
+        vague = False  # the linked problem says what would improve and for whom
     scale = ("customers" if growth or "customer_value" in types else "company" if multi_team and "reuse" in types
              else "team" if multi_team or quantified else "unknown" if vague else "team")
     realisation = ("realised_claimed" if stage and stage >= 6 else "partly_realised" if stage and stage >= 4
@@ -783,8 +820,13 @@ def _value(idea, field_text, ref, permitted, idea_type, growth, quantified, mult
         summary = "The value to the company is not clear yet: the submission does not say what would improve or for whom."
     else:
         lead = VALUE_TYPE_LABELS[items[0].type].lower()
-        summary = (f"Mainly {lead}" + (f", plus {', '.join(VALUE_TYPE_LABELS[i.type].lower() for i in items[1:3])}"
-                                        if len(items) > 1 else "")
+        ptxt = ""
+        if probs:
+            names = ", ".join(f"\"{p.get('label', '').split(': ', 1)[-1]}\"" for p in probs[:2])
+            okp = any(p.get("status") in ("validated", "partially_validated") for p in probs)
+            ptxt = f"Solving {names} ({'validated by the company' if okp else 'not yet validated'}). "
+        labels = list(dict.fromkeys(VALUE_TYPE_LABELS[i.type].lower() for i in items))
+        summary = ptxt + (f"Mainly {lead}" + (f", plus {', '.join(labels[1:3])}" if len(labels) > 1 else "")
                    + f" for {'customers' if scale == 'customers' else 'the ' + scale if scale != 'unknown' else 'the company'}"
                    + {"potential": "; this is potential value until it is built and measured.",
                       "partly_realised": "; a POC or pilot exists (employee claim), so part of the value can be shown now.",

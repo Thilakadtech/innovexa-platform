@@ -99,7 +99,7 @@ function Loading() {
 
 /** Drag-and-drop or browse. Uploads straight away; the parent keeps the list. */
 export function FileDrop({ purpose, files, onChange, hint, compact = false }: {
-  purpose: "idea" | "company"
+  purpose: "idea" | "company" | "problem"
   files: Attachment[]
   onChange: (files: Attachment[], added: Attachment[]) => void
   hint?: string

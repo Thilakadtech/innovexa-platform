@@ -9,6 +9,7 @@ os.environ["DATABASE_URL"] = os.environ["TEST_DATABASE_URL"]  # never the dev da
 os.environ["SEED_MODE"] = "fresh"
 os.environ["LLM_PROVIDER"] = "offline"
 os.environ.setdefault("INNOVATION_PROGRAMMES", "true")  # the switched-off programme layer keeps its tests
+os.environ.setdefault("PROBLEM_FIRST", "false")  # older suites submit ideas directly; test_problems turns it on
 os.environ.setdefault("TRACKING_TODAY", "2027-01-15")
 os.environ.setdefault("SECRET_KEY", "test-secret-key-not-for-production")
 import tempfile  # noqa: E402

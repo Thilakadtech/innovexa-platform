@@ -161,6 +161,12 @@ def grant_routed(session: Session, idea: Idea, route: dict) -> None:
 def submit_idea(body: IdeaIn, bg: BackgroundTasks, user: Actor = Depends(current_user),
                 session: Session = Depends(get_session)):
     require(user, Role.EMP, action="submit ideas")
+    from ..config import problem_first_required
+    from .problems import check_linkable
+    if problem_first_required() and not body.problem_ids:
+        raise HTTPException(422, "Start from a problem: link this idea to at least one problem statement "
+                                 "(file a new one if it isn't there yet)")
+    problems = check_linkable(session, user, body.problem_ids)
     allowed = idea_departments(session)
     department = (body.department or "").strip() or (user.department if user.department in allowed else "Other")
     if department not in allowed:
@@ -185,12 +191,17 @@ def submit_idea(body: IdeaIn, bg: BackgroundTasks, user: Actor = Depends(current
                 programme_status="submitted" if programme else None, eligibility=eligibility or None)
     session.add(idea)
     session.add(IdeaRevision(idea_id=idea.id, revision=1, author=user.name, **fields))
+    from ..problems import link as link_problem
+    for p in problems:
+        link_problem(session, user, idea.id, p.id)
     team = add_contributors(session, idea, user, body.contributor_ids)
     if body.attachment_ids:
         from .files import link_to_idea
         link_to_idea(session, user, idea.id, body.attachment_ids)
     notes = [f"Sent to {boss.name} (reporting manager)." if manager_id else
              "No reporting manager set: any reviewer can pick it up."]
+    if problems:
+        notes.append("Addresses problem statement(s) " + ", ".join(p.id for p in problems) + ".")
     if body.visibility == "sensitive":
         notes.append("Sensitive: visible to the contributor and authorised reviewers only.")
     extra = after_submit(session, idea, user, programme, team)
@@ -283,9 +294,25 @@ def detail(idea_id: str, user: Actor = Depends(current_user), session: Session =
         "evidence_by_eval": (ebe := {e.id: resolve_for_evaluation(session, e) for e in evals if e.report}),
         "evidence": ebe.get(evals[-1].id, {}) if evals else {},
         "validations": by(ProblemValidation),
+        "problems": problem_links(session, idea, user),
         "attachments": [file_public(a) for a in session.exec(
             select(Attachment).where(Attachment.idea_id == idea_id).order_by(Attachment.created_at)).all()],
     }
+
+
+def problem_links(session: Session, idea: Idea, user: Actor) -> dict:
+    """The problem statements this idea addresses (problems the viewer may not see are only counted)."""
+    from ..problems import can_view_problem, linked_problems, problem_summary, visibility_mode
+    mode = visibility_mode(session)
+    items, hidden = [], 0
+    for p in linked_problems(session, idea.id):
+        if can_view_problem(session, user, p, mode):
+            items.append({**problem_summary(session, p, user), "evidence": p.evidence, "affected": p.affected,
+                          "frequency": p.frequency, "impact": p.impact})
+        else:
+            hidden += 1
+    can_link = (is_submitter(user, idea) or is_line_manager(user, idea) or user.has(Role.REV, Role.DEP, Role.LDR))
+    return {"items": items, "hidden": hidden, "can_link": can_link}
 
 
 @router.put("/ideas/{idea_id}")

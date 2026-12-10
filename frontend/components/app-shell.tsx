@@ -3,7 +3,7 @@
 import Link from "next/link"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { useEffect, useState } from "react"
-import { Building2, Lock, LogOut, Menu, Plus, Search, ShieldCheck } from "lucide-react"
+import { Building2, Lightbulb, Lock, LogOut, Menu, Plus, Search, ShieldCheck } from "lucide-react"
 
 import { BrandMark } from "@/components/brand"
 import { NotificationsBell } from "@/components/notifications"
@@ -33,10 +33,17 @@ function Nav({ user, pathname, inbox, onNavigate }: { user: SessionUser; pathnam
   const tab = useSearchParams().get("tab")
   return (
     <nav className="flex flex-1 flex-col gap-6 overflow-y-auto px-3 pb-4" aria-label="Main">
-      {can.submit(user) && (
-        <Button asChild size="lg" className="w-full justify-start rounded-xl" onClick={onNavigate}>
-          <Link href="/submit"><Plus /> Submit an idea</Link>
-        </Button>
+      {can.problems(user) && (
+        <div className="space-y-1.5">
+          <Button asChild size="lg" className="w-full justify-start rounded-xl" onClick={onNavigate}>
+            <Link href="/problems/new"><Plus /> File a problem</Link>
+          </Button>
+          {can.submit(user) && (
+            <Button asChild variant="ghost" className="w-full justify-start rounded-xl text-white/80 hover:bg-white/10 hover:text-white" onClick={onNavigate}>
+              <Link href="/submit"><Lightbulb /> Share an idea</Link>
+            </Button>
+          )}
+        </div>
       )}
       {navFor(user).map((g, gi) => (
         <div key={gi} className="space-y-0.5">

@@ -34,7 +34,7 @@ class UploadIn(BaseModel):
     filename: str = Field(min_length=1, max_length=200)
     content_type: Optional[str] = Field(default="", max_length=120)
     data_base64: str
-    purpose: Literal["idea", "company"] = "idea"
+    purpose: Literal["idea", "company", "problem"] = "idea"
 
 
 public = F.attachment_public
@@ -46,6 +46,11 @@ def can_access(session: Session, user: Actor, a: Attachment) -> bool:
     if a.idea_id:
         idea = session.get(Idea, a.idea_id)
         return bool(idea) and can_view(session, user, idea)
+    if a.problem_id:
+        from ..problems import can_view_problem
+        from ..models import ProblemStatement
+        p = session.get(ProblemStatement, a.problem_id)
+        return bool(p) and can_view_problem(session, user, p)
     return a.uploaded_by_id == user.id
 
 
@@ -60,6 +65,8 @@ def get_attachment(session: Session, user: Actor, att_id: str) -> Attachment:
 def upload(body: UploadIn, user: Actor = Depends(current_user), session: Session = Depends(get_session)):
     if body.purpose == "company":
         require(user, Role.ADM, action="upload company documents")
+    elif body.purpose == "problem":
+        require(user, Role.EMP, Role.REV, Role.SME, Role.DEP, Role.LDR, Role.OWN, action="attach evidence to problems")
     else:
         require(user, Role.EMP, action="attach files to ideas")
     try:
@@ -88,7 +95,7 @@ def upload(body: UploadIn, user: Actor = Depends(current_user), session: Session
 
 
 @router.get("/files")
-def list_files(purpose: Literal["idea", "company"] = "company", idea_id: Optional[str] = None,
+def list_files(purpose: Literal["idea", "company", "problem"] = "company", idea_id: Optional[str] = None,
                user: Actor = Depends(current_user), session: Session = Depends(get_session)):
     stmt = select(Attachment).where(Attachment.purpose == purpose).order_by(Attachment.created_at.desc())
     if idea_id:
@@ -132,6 +139,8 @@ def delete_file(att_id: str, user: Actor = Depends(current_user), session: Sessi
     a = get_attachment(session, user, att_id)
     if a.purpose == "idea" and (a.idea_id or a.uploaded_by_id != user.id):
         raise HTTPException(409, "Files on a submitted idea are part of its record")
+    if a.purpose == "problem" and (a.problem_id or a.uploaded_by_id != user.id):
+        raise HTTPException(409, "Evidence on a filed problem statement is part of its record")
     if a.purpose == "company":
         require(user, Role.ADM, action="remove company documents")
         audit(session, "settings_changed", user.name, actor_id=user.id, note=f"Company document removed: {a.filename}")
@@ -151,6 +160,16 @@ def link_to_idea(session: Session, user: Actor, idea_id: str, ids: List[str]) ->
             idea = session.get(Idea, idea_id)
             a.linked_revision = idea.revision if idea else None
         a.idea_id = idea_id
+        session.add(a)
+
+
+def link_to_problem(session: Session, user: Actor, problem_id: str, ids: List[str]) -> None:
+    """Attach the uploader's unlinked evidence files to the problem statement they are filing."""
+    for att_id in dict.fromkeys(ids or []):
+        a = session.get(Attachment, att_id)
+        if not a or a.purpose != "problem" or a.uploaded_by_id != user.id or (a.problem_id and a.problem_id != problem_id):
+            raise HTTPException(422, "One of the evidence files is not available")
+        a.problem_id = problem_id
         session.add(a)
 
 

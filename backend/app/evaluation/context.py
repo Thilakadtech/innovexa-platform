@@ -10,6 +10,9 @@ Four kinds of information are kept apart and labelled, so the model (and the rea
 - company evidence (company documents an administrator classified as evidence; verified or not)
 - idea evidence    (the selected revision's own fields and the documents attached to the idea)
 - validation evidence (records made by authorised people about this idea's problem)
+- problem statements (prompt-v8): the filed Problem Statements the idea is linked to, with the filer's evidence and
+  files. They are the filer's claims until an authorised person validates the problem; validation records of a
+  linked problem count as validation evidence for the idea.
 
 Related or duplicate ideas are deliberately NOT included: they are never the selected idea's evidence.
 A missing source is reported in `missing`, never replaced with something else.
@@ -37,6 +40,9 @@ MAX_IDEA_DOC_CHARS = 40_000       # all idea documents together
 MAX_COMPANY_EVIDENCE_CHARS = 15_000
 EVIDENCE_PREFIX = "EVIDENCE"
 VALIDATION_PREFIX = "VALIDATION"
+PROBLEM_PREFIX = "PROBLEM"
+MAX_PROBLEM_DOC_CHARS = 12_000
+STATUS_RANK = {"validated": 4, "partially_validated": 3, "not_required": 2, "disputed": 1, "not_validated": 0}
 
 
 class ContextError(RuntimeError):
@@ -53,6 +59,7 @@ class Source:
     status: str = ""     # employee-supplied | company context | unverified | verified | disputed | <validation status>
     sha256: str = ""
     created_at: Optional[str] = None
+    origin_kind: str = ""  # validation records: "idea" or "problem:<PRB id>"; problem sources: "problem:<PRB id>"
 
 
 @dataclass(frozen=True)
@@ -79,12 +86,26 @@ class AssessmentContext:
         return [s for s in self.sources if s.kind in kinds]
 
     def problem_status(self) -> tuple[str, str]:
-        """(status, explanation). Only people set it; the latest record wins. No record = not validated."""
+        """(status, explanation). Only people set it; the latest record wins. No record = not validated.
+        The idea's own validation records come first; without any, the status is inherited from the linked problem
+        statements (the strongest latest status among them)."""
         recs = self.by_kind("validation")
-        if not recs:
-            return "not_validated", "No authorised person has validated this problem yet."
-        last = recs[-1]
-        return last.status, f"Set by {last.origin} ({last.created_at[:10] if last.created_at else 'date unknown'})."
+        own = [s for s in recs if s.origin_kind == "idea"]
+        if own:
+            last = own[-1]
+            return last.status, f"Set by {last.origin} ({last.created_at[:10] if last.created_at else 'date unknown'})."
+        latest: dict[str, Source] = {}
+        for s in recs:
+            if s.origin_kind.startswith("problem:"):
+                latest[s.origin_kind] = s
+        if latest:
+            best = max(latest.values(), key=lambda s: STATUS_RANK.get(s.status, 0))
+            pid = best.origin_kind.split(":", 1)[1]
+            return best.status, (f"Inherited from problem statement {pid}: set by {best.origin} "
+                                 f"({best.created_at[:10] if best.created_at else 'date unknown'}).")
+        if self.by_kind("problem_statement"):
+            return "not_validated", "The linked problem statement has evidence from its filer but no authorised person has validated it yet."
+        return "not_validated", "No authorised person has validated this problem yet."
 
     def fields(self) -> dict:
         """The dict every provider receives (a fresh copy per call). Keys starting with "_" are trusted
@@ -95,6 +116,7 @@ class AssessmentContext:
         d["_documents"] = [s.__dict__.copy() for s in self.by_kind("idea_document")]
         d["_company_evidence"] = [s.__dict__.copy() for s in self.by_kind("company_evidence")]
         d["_validations"] = [s.__dict__.copy() for s in self.by_kind("validation")]
+        d["_problems"] = [s.__dict__.copy() for s in self.by_kind("problem_statement", "problem_evidence")]
         d["_permitted"] = sorted(self.permitted())
         d["_missing"] = list(self.missing)
         return d
@@ -229,12 +251,70 @@ def build_context(session: Session, ev: Evaluation) -> AssessmentContext:
         sources.append(Source(id=f"{VALIDATION_PREFIX}.{v.id}", kind="validation",
                               label=f"Validation by {v.actor_name} ({v.source})", text=v.note,
                               origin=f"{v.actor_name}, {v.actor_role or v.source}", status=v.status,
-                              created_at=_iso(v.created_at)))
+                              created_at=_iso(v.created_at), origin_kind="idea"))
+    sources += problem_sources(session, ev)
     return AssessmentContext(
         tenant_id=ev.tenant_id, idea_id=ev.idea_id, revision=ev.revision, revision_id=revision_id,
         prompt_version=PROMPT_VERSION, rubric_version=rv["version"], rubric=tuple(copy.deepcopy(rv["criteria"])),
         profile=copy.deepcopy(profile), departments=tuple(idea_departments(session)), idea=idea,
         sources=tuple(sources), missing=tuple(missing))
+
+
+def _before(dt, ev: Evaluation) -> bool:
+    return not (ev.created_at and dt and dt.replace(tzinfo=None) > ev.created_at.replace(tzinfo=None))
+
+
+def problem_sources(session: Session, ev: Evaluation) -> list[Source]:
+    """The problem statements linked to the idea when the run was requested, their filer evidence, evidence files
+    and validation records. Filer evidence stays "supplied by the filer, not verified" unless the problem has been
+    validated by an authorised person."""
+    from ..models import IdeaProblem, ProblemStatement
+    out: list[Source] = []
+    links = session.exec(select(IdeaProblem).where(IdeaProblem.idea_id == ev.idea_id).order_by(IdeaProblem.id)).all()
+    budget = MAX_PROBLEM_DOC_CHARS
+    for ln in links:
+        if not _before(ln.created_at, ev):
+            continue
+        p = session.get(ProblemStatement, ln.problem_id)
+        if not p:
+            continue
+        vals = [v for v in session.exec(select(ProblemValidation).where(ProblemValidation.problem_id == p.id)
+                                        .order_by(ProblemValidation.id)).all() if _before(v.created_at, ev)]
+        status = vals[-1].status if vals else "not_validated"
+        validated = status in ("validated", "partially_validated")
+        ok = "filed with evidence; validated by an authorised person" if validated else \
+            "supplied by the filer, not verified"
+        tag = f"problem:{p.id}"
+        text = "\n".join(x for x in (
+            f"Title: {p.title}", f"What hurts: {p.statement}",
+            f"Who is affected: {p.affected}" if p.affected else "", f"How often: {p.frequency}" if p.frequency else "",
+            f"Impact today: {p.impact}" if p.impact else "",
+            f"Colleagues who said they have this problem too: {len(p.supporters or [])}" if p.supporters else "",
+            f"Problem validation status: {status.replace('_', ' ')}") if x)
+        out.append(Source(id=f"{PROBLEM_PREFIX}.{p.id}", kind="problem_statement",
+                          label=f"Problem statement {p.id}: {p.title}", text=text,
+                          origin=f"filed by {p.submitter} ({p.department})", status=status, sha256=_sha(text),
+                          created_at=_iso(p.created_at), origin_kind=tag))
+        out.append(Source(id=f"{PROBLEM_PREFIX}.{p.id}.evidence", kind="problem_evidence",
+                          label=f"Evidence filed with problem {p.id}", text=p.evidence,
+                          origin=f"filed by {p.submitter}", status=ok, sha256=_sha(p.evidence),
+                          created_at=_iso(p.created_at), origin_kind=tag))
+        for a in session.exec(select(Attachment).where(Attachment.problem_id == p.id)
+                              .order_by(Attachment.created_at, Attachment.id)).all():
+            if not a.text or budget <= 0 or not _before(a.created_at, ev):
+                continue
+            t = a.text[:budget]
+            budget -= len(t)
+            out.append(Source(id=f"{PROBLEM_PREFIX}.{p.id}.{a.id}", kind="problem_evidence",
+                              label=f"Evidence file for problem {p.id}: {a.filename}", text=t,
+                              origin=f"uploaded by {a.uploaded_by or 'the filer'}", status=ok,
+                              sha256=a.sha256 or _sha(a.text), created_at=_iso(a.created_at), origin_kind=tag))
+        for v in vals:
+            out.append(Source(id=f"{VALIDATION_PREFIX}.{v.id}", kind="validation",
+                              label=f"Validation of problem {p.id} by {v.actor_name} ({v.source})", text=v.note,
+                              origin=f"{v.actor_name}, {v.actor_role or v.source}", status=v.status,
+                              created_at=_iso(v.created_at), origin_kind=tag))
+    return out
 
 
 def is_profile_ref(ref: str) -> bool:

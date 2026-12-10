@@ -67,6 +67,8 @@ class IdeaIn(BaseModel):
     programme_key: Optional[str] = Field(default=None, max_length=60)
     confidentiality_ack: bool = False  # "no customer data, patient information, credentials or production screenshots"
     touches_customer_systems: bool = False
+    # Problem-first flow: the filed Problem Statements this idea addresses (at least one when PROBLEM_FIRST is on).
+    problem_ids: List[str] = Field(default_factory=list, max_length=10)
 
     @field_validator("idea_type")
     @classmethod

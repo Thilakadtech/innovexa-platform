@@ -169,7 +169,8 @@ export interface CoachAlternative {
 
 export interface ValidationRecord {
   id: number
-  idea_id: string
+  idea_id: string | null
+  problem_id?: string | null
   revision: number
   status: Exclude<ProblemStatus, "not_assessed">
   source: string
@@ -374,6 +375,7 @@ export interface IdeaDetail {
   evidence_by_eval?: Record<string, Record<string, Evidence>>
   /** Problem-validation records made by authorised people (never by the AI). */
   validations?: ValidationRecord[]
+  problems?: import("./problems").IdeaProblems
 }
 
 export interface Evidence {

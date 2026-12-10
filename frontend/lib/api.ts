@@ -118,7 +118,7 @@ export async function apiDownload(path: string, filename: string) {
 
 export interface Attachment {
   id: string
-  purpose: "idea" | "company"
+  purpose: "idea" | "company" | "problem"
   idea_id: string | null
   filename: string
   content_type: string
@@ -138,7 +138,7 @@ function toBase64(file: File): Promise<string> {
   })
 }
 
-export async function uploadFile(file: File, purpose: "idea" | "company"): Promise<Attachment> {
+export async function uploadFile(file: File, purpose: "idea" | "company" | "problem"): Promise<Attachment> {
   const data_base64 = await toBase64(file)
   return apiFetch<Attachment>("/api/files", {
     method: "POST", body: JSON.stringify({ filename: file.name, content_type: file.type, data_base64, purpose }),

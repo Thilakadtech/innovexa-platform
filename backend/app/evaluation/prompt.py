@@ -100,10 +100,20 @@ SOURCES. The user message lists every source you may use, each with an id:
   supplied by the employee and unverified;
 - company context: {src}.company and {src}.<priority id>;
 - company evidence: EVIDENCE.att-... (company documents with their validation status);
-- validation evidence: VALIDATION.<n> (checks recorded by authorised people).
+- validation evidence: VALIDATION.<n> (checks recorded by authorised people, about the idea or a linked problem);
+- linked problem statements: PROBLEM.<PRB-ID> (the problem someone filed before this idea), PROBLEM.<PRB-ID>.evidence
+  and PROBLEM.<PRB-ID>.att-... (the evidence filed with it). In Innovexa every idea starts from a filed problem.
+  The filer's evidence is a claim until an authorised person validates the problem (see its status).
 Cite only ids from the permitted list, in `references` fields. Never mention or cite any other idea id. Never
 refer to sources by id inside prose; describe them in words ("the attached guide", "the company profile").
 If a needed source is missing, say what is missing; never fill the gap with assumptions presented as facts.
+
+LINKED PROBLEMS. When problem statements are linked, judge the idea AGAINST them: does the proposal actually
+solve the stated problem(s), for the people affected, at the stated frequency and impact? Use the problem's
+evidence in problem_validation and in the impact and value ratings, citing PROBLEM ids. Value to the company comes
+from solving a real problem: a validated problem with clear impact supports a stronger value case; an unvalidated
+one keeps the value "plausible, not established". If the idea addresses only part of a problem, or a different
+problem, say so in the conclusion and in missing_evidence.
 
 STEP 1, idea_understanding: describe what the employee actually proposes, from the fields AND the documents,
 keeping their scope, users and intent. List the concrete key_elements (steps, rules, components) you found.
@@ -177,7 +187,8 @@ def fit_documents(idea: dict, max_chars: int) -> tuple[dict, list[dict]]:
     """A copy of the idea whose document and company-evidence texts together fit in max_chars. Every source keeps
     its id (so references stay valid); long texts are cut fairly (short ones stay whole) and marked as shortened."""
     docs = [("_documents", i, d) for i, d in enumerate(idea.get("_documents") or [])] + \
-           [("_company_evidence", i, d) for i, d in enumerate(idea.get("_company_evidence") or [])]
+           [("_company_evidence", i, d) for i, d in enumerate(idea.get("_company_evidence") or [])] + \
+           [("_problems", i, d) for i, d in enumerate(idea.get("_problems") or []) if ".att-" in d.get("id", "")]
     lens = [len(d.get("text") or "") for _, _, d in docs]
     if sum(lens) <= max_chars:
         return idea, []
@@ -194,7 +205,8 @@ def fit_documents(idea: dict, max_chars: int) -> tuple[dict, list[dict]]:
                 allow[j] = share
             break
     out = {**idea, "_documents": [dict(d) for d in idea.get("_documents") or []],
-           "_company_evidence": [dict(d) for d in idea.get("_company_evidence") or []]}
+           "_company_evidence": [dict(d) for d in idea.get("_company_evidence") or []],
+           "_problems": [dict(d) for d in idea.get("_problems") or []]}
     trimmed = []
     for j, (key, i, d) in enumerate(docs):
         if allow[j] < lens[j]:
@@ -218,6 +230,13 @@ def user_prompt(idea: dict) -> str:
     vals = idea.get("_validations") or []
     parts.append("<validation_evidence>\n" + ("\n".join(_doc("validation", d) for d in vals)
                                              or "(no validation recorded by authorised people)") + "\n</validation_evidence>")
+    probs = idea.get("_problems") or []
+    if probs:
+        parts.append("<linked_problems>\n" + "\n".join(_doc("problem" if d.get("kind") == "problem_statement" else "problem_evidence", d)
+                                                     for d in probs) + "\n</linked_problems>")
+    else:
+        parts.append("<linked_problems>\n(no problem statement linked; this idea was submitted before the problem-first "
+                     "flow, so judge the problem from the idea's own fields)\n</linked_problems>")
     stage = fields.get("maturity_stage")
     if isinstance(stage, int) and stage in STAGE_GUIDANCE:
         parts.append(f"<maturity_stage stage=\"{stage}\" pathway=\"{fields.get('pathway', '')}\">\n"

@@ -167,7 +167,7 @@ export function ProblemSection({ pv, records, canValidate, ideaId, onChanged }: 
   )
 }
 
-function RecordValidation({ ideaId, onDone }: { ideaId: string; onDone: () => void }) {
+export function RecordValidation({ ideaId, endpoint, onDone, subject = "idea" }: { ideaId: string; endpoint?: string; onDone: () => void; subject?: "idea" | "problem" }) {
   const [open, setOpen] = useState(false)
   const [status, setStatus] = useState("partially_validated")
   const [source, setSource] = useState("hr")
@@ -177,7 +177,7 @@ function RecordValidation({ ideaId, onDone }: { ideaId: string; onDone: () => vo
   const save = async () => {
     setBusy(true); setError("")
     try {
-      await apiFetch(`/api/ideas/${ideaId}/validation`, { method: "POST", body: JSON.stringify({ status, source, note }) })
+      await apiFetch(endpoint ?? `/api/ideas/${ideaId}/validation`, { method: "POST", body: JSON.stringify({ status, source, note }) })
       setOpen(false); setNote(""); onDone()
     } catch (e) { setError((e as Error).message) } finally { setBusy(false) }
   }
@@ -187,7 +187,7 @@ function RecordValidation({ ideaId, onDone }: { ideaId: string; onDone: () => vo
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Record problem validation</DialogTitle>
-          <DialogDescription>Say what you checked and what you found. This is evidence about the problem, not an approval or rejection of the idea.</DialogDescription>
+          <DialogDescription>{subject === "problem" ? "Say what you checked and what you found. Ideas linked to this problem are re-assessed with it. It is evidence about the problem, not an approval of any idea." : "Say what you checked and what you found. This is evidence about the problem, not an approval or rejection of the idea."}</DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">

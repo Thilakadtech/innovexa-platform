@@ -1,5 +1,5 @@
 import {
-  BarChart3, Building, Building2, ClipboardList, Copy, Gavel, History, House, Inbox, Rocket, Scale, Search, Sparkles, Trophy, Users,
+  BarChart3, Building, Building2, ClipboardList, Copy, Gavel, History, House, Inbox, Rocket, Scale, Search, Sparkles, Target, Trophy, Users,
 } from "lucide-react"
 
 import { can } from "@/lib/access"
@@ -13,6 +13,7 @@ export const NAV: NavGroup[] = [
   {
     items: [
       { href: "/home", label: "Home", icon: House, show: can.home, hint: "Your next steps" },
+      { href: "/problems", label: "Problem statements", icon: Target, show: can.problems, hint: "Where every idea starts" },
       { href: "/employee", label: "My ideas", icon: ClipboardList, show: can.submit, hint: "Ideas you shared" },
       { href: "/ideas", label: "Explore ideas", icon: Search, show: can.explore, hint: "Everything colleagues shared" },
     ],

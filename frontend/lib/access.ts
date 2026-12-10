@@ -13,6 +13,7 @@ export const can = {
   home: tenantUser,
   submit: (u: SessionUser) => hasRole(u, "EMP"),
   explore: worksWithIdeas,
+  problems: worksWithIdeas,
   review: (u: SessionUser) => hasRole(u, "REV", "SME", "DEP", "LDR") || (!!u.is_manager && worksWithIdeas(u)),
   duplicates: (u: SessionUser) => hasRole(u, "REV"),
   // Innovation programme panel (named members in the programme's configuration); leadership can watch the queue.
@@ -29,6 +30,7 @@ export const can = {
 const ROUTES: [string, (u: SessionUser) => boolean, string][] = [
   ["/submit", can.submit, "Only people with the Employee role can submit ideas."],
   ["/employee", can.submit, "Only people with the Employee role have their own ideas."],
+  ["/problems", can.problems, "Your roles don't include working with problems and ideas."],
   ["/ideas", can.explore, "Your roles don't include working with ideas."],
   ["/manager", can.review, "The review queue is for managers, reviewers, specialists and approvers."],
   ["/panel", can.panel, "The innovation panel queue is for programme panel members."],
@@ -48,7 +50,9 @@ export function routeAccess(pathname: string, u: SessionUser): { ok: true } | { 
 
 /** What each role can do, shown to administrators when they assign roles. */
 export const ROLE_MATRIX: { area: string; roles: RoleCode[] }[] = [
-  { area: "Submit and track own ideas", roles: ["EMP"] },
+  { area: "File problem statements with evidence", roles: ["EMP", "REV", "SME", "DEP", "LDR", "OWN"] },
+  { area: "Submit and track own ideas (each starts from a problem)", roles: ["EMP"] },
+  { area: "Validate problem statements (never their own)", roles: ["REV", "SME", "DEP", "LDR"] },
   { area: "Browse company ideas", roles: ["EMP", "REV", "SME", "DEP", "LDR", "OWN"] },
   { area: "Own their approved idea as a project, build a team, update status", roles: ["EMP"] },
   { area: "Pick up ideas from people without a manager, merge duplicates", roles: ["REV"] },

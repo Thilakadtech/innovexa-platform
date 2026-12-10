@@ -15,7 +15,7 @@ def test_every_idea_gets_a_value_assessment_with_claims_kept_apart(client):
     assert "time_saved" in types and "quality" in types
     assert all(i["basis"] in ("employee_claim", "employee_measured", "ai_estimate") for i in v["items"])
     assert v["realisation"] == "potential" and v["verified"] == [] and v["claimed"][0]["label"] == "Expected impact"
-    assert d["evaluation"]["prompt_version"] == "prompt-v7"
+    assert d["evaluation"]["prompt_version"] == "prompt-v8"
 
 
 def test_implemented_innovation_is_realised_claimed_not_verified(client):

@@ -18,6 +18,7 @@ import { CommentsCard, HistoryCard } from "@/components/idea/discussion"
 import { IdeaForm, ideaPayload, ideaValid, type IdeaFields } from "@/components/idea/idea-form"
 import { ReviewsCard, RouteCard } from "@/components/idea/review-panel"
 import { IdeaLinksCard } from "@/components/overlap/IdeaLinksCard"
+import { IdeaProblemsCard } from "@/components/problem/idea-problems-card"
 import { StatusBadge } from "@/components/status-badge"
 import { useSession } from "@/components/use-session"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
@@ -214,6 +215,7 @@ export default function IdeaPage() {
                     onDone={(x) => { setCoach(null); setEditing(false); setD(x) }} />
                 </div>
               )}
+              <IdeaProblemsCard ideaId={i.id} problems={d.problems} onChanged={setD} />
               <Card className="gap-0 py-0">
                 <CardContent className="space-y-5 p-5 sm:p-6">
                   <p className="text-[15px] leading-relaxed whitespace-pre-wrap">{i.description}</p>
