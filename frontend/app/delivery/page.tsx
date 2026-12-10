@@ -12,8 +12,10 @@ import { RealisationChart } from "@/components/delivery/charts";
 import { HEALTH, HealthBadge } from "@/components/delivery/health-badge";
 import { KickoffDialog } from "@/components/delivery/kickoff-dialog";
 import { StatusBadge } from "@/components/status-badge";
+import { ImpactSummaryCard } from "@/components/delivery/impact-summary";
+import { BaselineBadge, ResultBadge, StageTrack, TargetBadge, baselineText, targetText, verifiedText } from "@/components/delivery/measure";
 import { getSession, hasRole } from "@/lib/api";
-import { deliveryApi, fmtDate, inr, pct, type ApprovedIdea, type Dashboard, type DataQuality, type Health, type ImpactRow } from "@/lib/delivery";
+import { deliveryApi, fmtDate, fmtNum, inr, pct, type ApprovedIdea, type Dashboard, type DataQuality, type Health, type ImpactRow } from "@/lib/delivery";
 import type { IdeaStatus } from "@/lib/types";
 
 const DQ_LABELS: Record<string, string> = {
@@ -85,6 +87,7 @@ export default function PortfolioPage() {
         <Stat label="Owner coverage" value={pct(k.owner_coverage_pct)} note={(data.kpi_basis?.owner_coverage ? data.kpi_basis.owner_coverage + " " : "") + (k.approved_without_owner.length ? `Needs owner: ${k.approved_without_owner.join(", ")}` : "Every approved idea has an owner.")} />
         </div>
       </section>
+      {data.impact_summary && <ImpactSummaryCard s={data.impact_summary} />}
       {hasRole(getSession(), "ADM", "LDR", "DEP") && <DataQualityCard />}
 
       <Card>
@@ -97,6 +100,9 @@ export default function PortfolioPage() {
                 <Link href={`/delivery/${i.id}`} className="block space-y-2 py-3 active:bg-muted">
                   <div className="flex items-start justify-between gap-3"><span className="font-medium">{i.title}</span><HealthBadge health={i.health} /></div>
                   <div className="text-xs text-muted-foreground">{i.owner} · <span className="capitalize">{i.stage.replace("_", " ")}</span> · {i.source_idea_ids.join(", ")}</div>
+                  {i.business_objective && <p className="text-xs">{i.business_objective}</p>}
+                  <div className="flex flex-wrap items-center gap-1.5 text-xs"><StageTrack stage={i.achievement_stage} compact />
+                    {i.primary_metric && <><span className="text-muted-foreground">· {i.primary_metric.name}</span><ResultBadge status={i.primary_metric.verification_status} /></>}</div>
                   <div className="flex items-center gap-3"><Progress value={i.milestones_summary.progress_pct} className="h-2 flex-1" />
                     <span className="text-xs text-muted-foreground tabular-nums">{i.milestones_summary.done}/{i.milestones_summary.total}{i.milestones_summary.overdue ? <span className="text-destructive"> · {i.milestones_summary.overdue} overdue</span> : null}</span></div>
                 </Link>
@@ -105,27 +111,48 @@ export default function PortfolioPage() {
           </ul>
           <div className="hidden md:block">
           <Table>
-            <TableHeader><TableRow><TableHead>Initiative</TableHead><TableHead>Owner</TableHead><TableHead>Stage</TableHead><TableHead>Health</TableHead><TableHead>Milestones</TableHead><TableHead className="text-right">Verified attainment</TableHead></TableRow></TableHeader>
+            <TableHeader><TableRow>
+              <TableHead>Initiative</TableHead><TableHead>Owner</TableHead><TableHead>Stage</TableHead><TableHead>Health</TableHead>
+              <TableHead>Primary metric: baseline → target</TableHead><TableHead>Latest reported</TableHead><TableHead>Verified result</TableHead>
+            </TableRow></TableHeader>
             <TableBody>
               {page.map((i) => {
-                const m = i.milestones_summary;
+                const m = i.milestones_summary, p = i.primary_metric;
                 return (
-                  <TableRow key={i.id} className="cursor-pointer" onClick={() => open(i.id)}>
-                    <TableCell>
+                  <TableRow key={i.id} className="cursor-pointer align-top" onClick={() => open(i.id)}>
+                    <TableCell className="max-w-72 whitespace-normal">
                       <Link href={`/delivery/${i.id}`} className="font-medium hover:underline" onClick={(e) => e.stopPropagation()}>{i.title}</Link>
-                      <div className="mt-1 flex gap-1">{i.source_idea_ids.map((s) => <Badge key={s} variant="secondary">{s}</Badge>)}</div>
+                      <div className="mt-1 flex flex-wrap gap-1">{i.source_idea_ids.map((s) => <Badge key={s} variant="secondary">{s}</Badge>)}</div>
+                      {i.business_objective && <p className="mt-1 line-clamp-2 text-xs text-muted-foreground" title={i.business_objective}>{i.business_objective}</p>}
                     </TableCell>
                     <TableCell>{i.owner}</TableCell>
-                    <TableCell className="text-xs capitalize">{i.stage.replace("_", " ")}</TableCell>
+                    <TableCell className="whitespace-normal">
+                      <StageTrack stage={i.achievement_stage} compact />
+                      <div className="mt-1 text-xs capitalize text-muted-foreground">Lifecycle: {i.stage.replace("_", " ")}</div>
+                      <div className="mt-1 text-xs text-muted-foreground">{m.done}/{m.total} milestones{m.overdue ? <span className="text-destructive"> · {m.overdue} overdue</span> : null}</div>
+                    </TableCell>
                     <TableCell>
                       <HealthBadge health={i.health} />
                       {i.suggested_health !== i.health && <div className="mt-1 text-xs text-muted-foreground">System hint: {HEALTH[i.suggested_health].label}</div>}
                     </TableCell>
-                    <TableCell className="min-w-32">
-                      <Progress value={m.progress_pct} className="h-2" />
-                      <div className="mt-1 text-xs text-muted-foreground">{m.done}/{m.total} done{m.overdue ? <span className="text-destructive"> · {m.overdue} overdue</span> : null}</div>
+                    <TableCell className="max-w-64 whitespace-normal text-xs">
+                      {!p ? <span className="text-muted-foreground">No metric defined yet</span> : <>
+                        <div className="font-medium text-foreground">{p.name} <span className="font-normal text-muted-foreground">· {p.outcome_category_label}</span></div>
+                        <div className="mt-0.5">{baselineText(p)} → {targetText(p)}</div>
+                        <div className="mt-1 flex flex-wrap gap-1"><BaselineBadge status={p.baseline_status} /><TargetBadge status={p.target_status} /></div>
+                      </>}
                     </TableCell>
-                    <TableCell className="text-right tabular-nums">{pct(i.avg_verified_attainment_pct)}{i.awaiting_verification ? <div className="text-xs text-warning">{i.awaiting_verification} awaiting</div> : null}</TableCell>
+                    <TableCell className="text-xs">
+                      {p && p.actual != null ? <><div className="tabular-nums">{fmtNum(p.actual)} {p.unit}</div><div className="text-muted-foreground">{p.actual_period}</div></>
+                        : <span className="text-muted-foreground">No result reported</span>}
+                      {p && <div className="mt-1"><ResultBadge status={p.verification_status} /></div>}
+                      {i.awaiting_verification > 0 && <div className="mt-1 text-warning">{i.awaiting_verification} awaiting verification</div>}
+                    </TableCell>
+                    <TableCell className="max-w-48 whitespace-normal text-xs">
+                      {p && verifiedText(p) ? <><div className="font-medium text-success tabular-nums">{verifiedText(p)}</div><div className="text-muted-foreground">{p.verified_period}</div></>
+                        : <span className="text-muted-foreground">Not verified yet</span>}
+                      {i.outcomes_summary.verified > 0 && <div className="mt-1 text-muted-foreground">+ {i.outcomes_summary.verified} verified outcome{i.outcomes_summary.verified > 1 ? "s" : ""} (POC, learning…)</div>}
+                    </TableCell>
                   </TableRow>
                 );
               })}
@@ -149,15 +176,15 @@ export default function PortfolioPage() {
       </Card>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <ImpactCard title="Verified impact" desc="Accepted by an independent verifier. Grouped by metric, unit and period; never mixed." rows={data.verified_impact} tone="text-success" />
+        <ImpactCard title="Verified improvements (all metrics)" desc="Accepted by an independent verifier. Grouped by metric, unit and period; never mixed." rows={data.verified_impact} tone="text-success" />
         <ImpactCard title="Unverified (awaiting verification)" desc="Reported by owners, not yet checked. Excluded from verified totals." rows={data.unverified_impact} tone="text-warning" />
       </div>
 
       <div className="grid gap-4 lg:grid-cols-[1.4fr_1fr]">
         <Card>
           <CardHeader>
-            <CardTitle>Verified target attainment</CardTitle>
-            <CardDescription>Verified vs planned improvement. 100% = on target.</CardDescription>
+            <CardTitle>Verified target attainment (primary metric)</CardTitle>
+            <CardDescription>Each initiative&apos;s primary metric only: verified vs planned improvement, 100% = on target. Percentages are not averaged across metrics or initiatives.</CardDescription>
           </CardHeader>
           <CardContent><RealisationChart items={data.initiatives} onSelect={open} /></CardContent>
         </Card>

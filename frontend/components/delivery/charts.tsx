@@ -23,7 +23,7 @@ export function RealisationChart({ items, onSelect }: { items: Initiative[]; onS
   const x = (v: number) => left + (Math.max(0, Math.min(v, max)) / max) * (W - left - right);
   return (
     <>
-      <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label="Verified target attainment per initiative">
+      <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label="Verified target attainment of each initiative's primary metric">
         {[0, 50, 100].map((g) => (
           <g key={g}>
             <line x1={x(g)} x2={x(g)} y1={0} y2={H - 18} className="stroke-border" strokeDasharray={g === 100 ? "4 3" : undefined} />
@@ -37,13 +37,17 @@ export function RealisationChart({ items, onSelect }: { items: Initiative[]; onS
             <g key={i.id} className="cursor-pointer" onClick={() => onSelect?.(i.id)}
               onMouseMove={(e) => setTip({ x: e.clientX, y: e.clientY, content: (
                 <div><div className="font-medium">{i.title}</div>
-                  {i.metrics.map((m) => <div key={m.id}>{m.name}: verified {m.verified_actual ?? "–"}, target {m.planned} {m.unit} ({pct(m.verified_attainment_pct)})</div>)}
+                  {i.primary_metric ? <>
+                    <div>Primary metric: {i.primary_metric.name}</div>
+                    <div>Verified {i.primary_metric.verified_actual ?? "–"}, target {i.primary_metric.planned} {i.primary_metric.unit} ({pct(i.primary_metric.verified_attainment_pct)})</div>
+                    <div className="mt-1 max-w-72 text-muted-foreground">{i.primary_metric.attainment_note ?? i.primary_metric.attainment_basis}</div>
+                  </> : <div>No metric defined yet</div>}
                 </div>) })}
               onMouseLeave={() => setTip(null)}>
               <rect x={0} y={y - 4} width={W} height={rowH} fill="transparent" />
               <text x={left - 10} y={y + 13} fontSize={12} textAnchor="end" className="fill-foreground">{label}</text>
               <rect x={left} y={y + 3} width={Math.max(0, x(v) - left)} height={14} rx={4} fill={SERIES} />
-              <text x={x(v) + 6} y={y + 14} fontSize={12} className="fill-foreground">{i.avg_verified_attainment_pct == null ? "not verified yet" : pct(i.avg_verified_attainment_pct)}</text>
+              <text x={x(v) + 6} y={y + 14} fontSize={12} className="fill-foreground">{i.avg_verified_attainment_pct == null ? (i.primary_metric?.verified_actual != null ? "verified, no % (see basis)" : "not verified yet") : pct(i.avg_verified_attainment_pct)}</text>
             </g>
           );
         })}

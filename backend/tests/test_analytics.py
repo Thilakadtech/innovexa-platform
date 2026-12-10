@@ -15,7 +15,7 @@ def test_dashboard_states_basis_scope_and_data_label(demo):
 def test_targets_provisional_until_independent_approval(demo):
     i = demo.get("/api/delivery/initiatives/1", headers=SUNITA).json()
     m = i["metrics"][0]
-    assert m["target_status"] == "provisional"
+    assert m["target_status"] == "proposed"  # owner's proposal: not yet a committed company outcome
     assert demo.post(f"/api/delivery/metrics/{m['id']}/approve-target", headers=ANIKA).status_code == 403  # owner
     assert demo.post(f"/api/delivery/metrics/{m['id']}/approve-target", headers=EMP).status_code in (403, 404)
     r = demo.post(f"/api/delivery/metrics/{m['id']}/approve-target", headers=SUNITA)
