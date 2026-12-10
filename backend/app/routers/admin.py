@@ -114,7 +114,8 @@ def _check_base_url(user: Actor, base: Optional[str]) -> Optional[str]:
     if local and not (DEMO_MODE or user.has(Role.PLT)):
         # A company admin pointing the shared server at its own internal addresses is not allowed (SSRF).
         raise HTTPException(422, "Local endpoints (localhost) can only be set by the platform operator")
-    return base
+    from ..evaluation.providers import normalize_base_url
+    return normalize_base_url(base)
 
 
 def _check_key(key: Optional[str]) -> Optional[str]:

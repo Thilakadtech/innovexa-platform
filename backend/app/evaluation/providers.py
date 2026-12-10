@@ -109,6 +109,37 @@ class InputTooLarge(ProviderError):
         self.limit, self.requested = limit, requested
 
 
+# The API path that well-known OpenAI-compatible hosts need. An endpoint saved without it (e.g.
+# "https://integrate.api.nvidia.com") gets 404 on every call, so it is completed here and when saving.
+KNOWN_API_PATHS = {
+    "integrate.api.nvidia.com": "/v1",
+    "openrouter.ai": "/api/v1",
+    "api.groq.com": "/openai/v1",
+    "api.openai.com": "/v1",
+    "api.x.ai": "/v1",
+    "api.deepseek.com": "/v1",
+    "api.mistral.ai": "/v1",
+    "api.together.xyz": "/v1",
+    "api.cerebras.ai": "/v1",
+    "api.fireworks.ai": "/inference/v1",
+}
+
+
+def normalize_base_url(base: Optional[str]) -> Optional[str]:
+    if not base:
+        return base
+    from urllib.parse import urlsplit, urlunsplit
+    u = urlsplit(base.strip())
+    want = KNOWN_API_PATHS.get((u.hostname or "").lower())
+    path = u.path.rstrip("/")
+    for suffix in ("/chat/completions", "/completions", "/models"):  # a full method URL pasted by mistake
+        if want and path.endswith(suffix):
+            path = path[: -len(suffix)]
+    if want and not path.endswith(want):
+        path = want
+    return urlunsplit((u.scheme, u.netloc, path, "", ""))
+
+
 class ProviderBusy(ProviderError):
     """The plan's per-minute allowance is used up for now (not a problem with the request size)."""
 
@@ -175,6 +206,15 @@ def _retry_after(exc, msg: str) -> float:
     if m:
         return float(m.group(1) or 0) * 60 + float(m.group(2))
     return 30.0
+
+
+def _body(exc) -> str:
+    """A short, safe excerpt of the provider's error text (organisation ids removed)."""
+    try:
+        text = exc.response.text
+    except Exception:  # noqa: BLE001
+        text = str(exc)
+    return re.sub(r"org[_-][A-Za-z0-9]+", "org", (text or str(exc)).strip())[:200] or "(no details)"
 
 
 def _limit_from(msg: str) -> tuple[Optional[int], Optional[int]]:
@@ -435,7 +475,7 @@ class OpenAICompatibleProvider(Provider):
 
     def base_url(self) -> Optional[str]:
         from ..secrets_store import current
-        return current(self.name).get("base_url") or os.getenv("OPENAI_BASE_URL") or None
+        return normalize_base_url(current(self.name).get("base_url") or os.getenv("OPENAI_BASE_URL") or None)
 
     schema_in_prompt = True
 
@@ -473,7 +513,13 @@ class OpenAICompatibleProvider(Provider):
                     break
                 except openai.APIStatusError as exc:
                     self._raise_if_limit(exc, model, settings)
-                    if isinstance(exc, openai.BadRequestError):  # parameter not supported by this server or model
+                    if isinstance(exc, openai.NotFoundError) and not hints and mode == "prompt_only" and not extra:
+                        raise ProviderError(
+                            f"{self.label}: the endpoint or the model '{model}' was not found (404). Check that the "
+                            "model id is one your key can use (press Find models) and that the endpoint URL is the "
+                            f"API base (it is {self.base_url()}). Provider said: {_body(exc)}") from exc
+                    if isinstance(exc, (openai.BadRequestError, openai.NotFoundError)):
+                        # parameter not supported by this server or model (some servers answer 404, not 400)
                         last = exc
                         if hints:  # first drop the reasoning hints, then loosen the format
                             hints = {}
@@ -486,7 +532,8 @@ class OpenAICompatibleProvider(Provider):
             settings.update(output=mode, temperature=extra.get("temperature", "provider default"),
                             seed=extra.get("seed"), **({"reasoning": hints} if hints else {}))
             return parse_output(resp.choices[0].message.content, schema)
-        raise ProviderError(f"The model rejected every request format: {last}")
+        raise ProviderError(f"{self.label} ({model}) rejected every request format. Provider said: "
+                            f"{_body(last) if last is not None else '(no details)'}")
 
     def schema_copies(self, model: str) -> int:
         return 2 if self.enforces_json_schema(model) else 1
@@ -588,7 +635,7 @@ def from_entry(e: dict) -> Provider:
     cls = type(f"Custom{base.__name__}", (base,), {
         "api_key": api_key,
         "key_source": key_source,
-        "base_url": lambda self: e.get("base_url") or None,
+        "base_url": lambda self: normalize_base_url(e.get("base_url")) or None,
         "model": lambda self, override=None: override or e.get("model") or "",
         "configured_max_input_tokens": lambda self: e.get("max_input_tokens") or None,
     })

@@ -891,3 +891,34 @@ def test_O_openrouter_free_daily_limit_is_reported_as_daily(client, monkeypatch,
     client.post(f"/api/ideas/{tw}/evaluate", headers=TW_REV, json={"provider": "openai"})
     ev = client.get(f"/api/ideas/{tw}", headers=TW_REV).json()["evaluation"]
     assert ev["fallback"] is True and "daily limit reached" in ev["error"] and not waits
+
+
+def test_O_known_endpoints_get_their_api_path():
+    """10 Dec: NVIDIA saved as https://integrate.api.nvidia.com returned 404 for every model."""
+    n = providers.normalize_base_url
+    assert n("https://integrate.api.nvidia.com") == "https://integrate.api.nvidia.com/v1"
+    assert n("https://integrate.api.nvidia.com/v1/") == "https://integrate.api.nvidia.com/v1"
+    assert n("https://integrate.api.nvidia.com/v1/chat/completions") == "https://integrate.api.nvidia.com/v1"
+    assert n("https://openrouter.ai") == "https://openrouter.ai/api/v1"
+    assert n("https://api.groq.com/openai/v1") == "https://api.groq.com/openai/v1"
+    assert n("https://llm.internal.example/v2") == "https://llm.internal.example/v2"  # unknown hosts unchanged
+
+
+def test_O_404_for_every_format_gives_a_plain_message(client, monkeypatch, techwave):
+    import httpx
+    import openai
+    _groq_like(monkeypatch, 100_000, [])
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://integrate.api.nvidia.com")
+    seen = []
+
+    def create(**kw):
+        seen.append(kw)
+        raise openai.NotFoundError("Error code: 404", response=httpx.Response(
+            404, text="Function 'abc': Not found for account 'org_SECRET'",
+            request=httpx.Request("POST", "http://x")), body=None)
+    _fake_openai(monkeypatch, create)
+    tw = submit(client, TW, WLP)
+    client.post(f"/api/ideas/{tw}/evaluate", headers=TW_REV, json={"provider": "openai"})
+    ev = client.get(f"/api/ideas/{tw}", headers=TW_REV).json()["evaluation"]
+    assert ev["fallback"] is True and "was not found (404)" in ev["error"] and "Find models" in ev["error"]
+    assert "integrate.api.nvidia.com/v1" in ev["error"] and "org_SECRET" not in ev["error"]
