@@ -7,6 +7,7 @@ os.environ.setdefault("DB_MIGRATIONS", "off")  # tests build tables with create_
 os.environ.setdefault("TEST_DATABASE_URL", "sqlite:///./test_idealoop.db")
 os.environ["DATABASE_URL"] = os.environ["TEST_DATABASE_URL"]  # never the dev database
 os.environ["SEED_MODE"] = "fresh"
+os.environ.setdefault("DEMO_DATASET", "off")  # suites use the legacy fixture seed; test_demo_dataset loads it
 os.environ["LLM_PROVIDER"] = "offline"
 os.environ.setdefault("INNOVATION_PROGRAMMES", "true")  # the switched-off programme layer keeps its tests
 os.environ.setdefault("PROBLEM_FIRST", "false")  # older suites submit ideas directly; test_problems turns it on
